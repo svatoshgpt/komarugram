@@ -162,12 +162,7 @@ void SetupSubButtonBackground(
 }
 
 [[nodiscard]] QBrush CreateDefaultGradientBrush(int size) {
-	auto gradient = QLinearGradient(0, 0, 0, size);
-	gradient.setStops({
-		{ 0.0, st::historyPeer4UserpicBg->c },
-		{ 1.0, st::historyPeer4UserpicBg2->c },
-	});
-	return QBrush(std::move(gradient));
+	return st::windowBgActive->b;
 }
 
 } // namespace
@@ -250,6 +245,18 @@ void UserpicButton::prepare() {
 	} else if (_role == Role::ChangePhoto || _role == Role::ChoosePhoto) {
 		setAccessibleName(tr::lng_profile_set_photo_for(tr::now));
 	}
+
+	style::PaletteChanged(
+	) | rpl::on_next([=] {
+		if (!_userpicHasImage) {
+			if (_source == Source::Custom) {
+				showCustom({});
+			} else {
+				prepareUserpicPixmap();
+			}
+			update();
+		}
+	}, lifetime());
 }
 
 void UserpicButton::setVideoAllowed(bool allowed) {
