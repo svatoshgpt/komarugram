@@ -28,6 +28,8 @@ public:
 
 	void setTopSkip(int skip);
 	void setBottomSkip(int skip);
+	[[nodiscard]] bool handleWheel(not_null<QWheelEvent*> e);
+	void stopWheelAnimation();
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
@@ -46,6 +48,7 @@ private:
 	void setOverBar(bool overBar);
 	void setMoving(bool moving);
 	void hideTimer();
+	bool stepWheel(crl::time now);
 
 	const not_null<Ui::ElasticScroll*> _scroll;
 	const style::ScrollArea &_st;
@@ -75,6 +78,10 @@ private:
 	Ui::Animations::Simple _a_over;
 	Ui::Animations::Simple _a_barOver;
 	Ui::Animations::Simple _a_opacity;
+	Ui::Animations::Basic _wheelAnim;
+	crl::time _wheelLastTime = 0;
+	double _wheelPending = 0.0;
+	double _wheelCarry = 0.0;
 };
 
 } // namespace KomaruUi

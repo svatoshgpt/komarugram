@@ -430,6 +430,14 @@ HistoryWidget::HistoryWidget(
 
 	_scroll->setHandleTouch(false);
 	_scroll->lockWheelDirection();
+	_scroll->setCustomWheelProcess([=](not_null<QWheelEvent*> e) {
+		if (_chatScrollBar->handleWheel(e)) {
+			Tgw::ListScroll::Input(this);
+			_scrollToAnimation.stop();
+			return true;
+		}
+		return false;
+	});
 	const auto crossAxis = [=](QPoint delta, Qt::ScrollPhase phase) {
 		return _list && _list->consumeScrollAction(delta, phase);
 	};
@@ -5666,6 +5674,20 @@ void HistoryWidget::delayedShowAt(
 }
 
 void HistoryWidget::handleScroll() {
+	if (!_synteticScrollEvent
+		&& _historyInited
+		&& !_firstLoadRequest
+		&& !_delayedShowAtRequest
+		&& !_showAnimation
+		&& hasPendingResizedItems()) {
+		const auto userDelta = _scroll->scrollTop() - _lastScrollTop;
+		updateHistoryGeometry(
+			false,
+			false,
+			userDelta
+				? ScrollChange{ ScrollChangeAdd, userDelta }
+				: ScrollChange{ ScrollChangeNone, 0 });
+	}
 	if (!_itemsRevealHeight) {
 		preloadHistoryIfNeeded();
 	}
@@ -9260,6 +9282,7 @@ void HistoryWidget::updateHistoryGeometry(
 		_list->show();
 	}
 	synteticScrollToY(toY);
+	_lastScrollTop = _scroll->scrollTop();
 	if (initial && _showAtMsgId) {
 		const auto timestamp = base::take(_showAtMsgParams.videoTimestamp);
 		if (timestamp.has_value()) {
@@ -9402,6 +9425,7 @@ void HistoryWidget::revealItemsCallback() {
 			: _list->historyScrollTop();
 		const auto toY = std::clamp(newScrollTop, 0, _scroll->scrollTopMax());
 		synteticScrollToY(toY);
+		_lastScrollTop = _scroll->scrollTop();
 		_itemsRevealHeightChanges.fire({});
 	}
 }

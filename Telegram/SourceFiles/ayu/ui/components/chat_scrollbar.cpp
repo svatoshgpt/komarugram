@@ -25,7 +25,8 @@ ChatScrollBar::ChatScrollBar(
 , _scroll(scroll)
 , _st(st)
 , _hiding(_st.hiding != 0)
-, _hideTimer([=] { hideTimer(); }) {
+, _hideTimer([=] { hideTimer(); })
+, _wheelAnim([=](crl::time now) { return stepWheel(now); }) {
 	setMouseTracking(true);
 	hide();
 
@@ -38,6 +39,7 @@ ChatScrollBar::ChatScrollBar(
 }
 
 void ChatScrollBar::reset(bool atBottom) {
+	stopWheelAnimation();
 	_pos = atBottom ? 1.0 : 0.5;
 	_thumbRatio = kVirtualThumbRatio;
 	_lastScrollTop = _scroll->scrollTop();
@@ -354,6 +356,7 @@ void ChatScrollBar::mousePressEvent(QMouseEvent *e) {
 	}
 	const auto pos = e->pos();
 	if (_bar.contains(pos)) {
+		stopWheelAnimation();
 		setMoving(true);
 		setOverBar(true);
 		_dragStartY = pos.y();
@@ -380,8 +383,91 @@ void ChatScrollBar::mouseReleaseEvent(QMouseEvent *e) {
 	}
 }
 
+void ChatScrollBar::stopWheelAnimation() {
+	_wheelAnim.stop();
+	_wheelPending = 0.0;
+	_wheelCarry = 0.0;
+}
+
+bool ChatScrollBar::handleWheel(not_null<QWheelEvent*> e) {
+	// Keep native ElasticScroll for trackpad/phased gestures and modifier zooms.
+	if (e->phase() != Qt::NoScrollPhase
+		|| (e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier))) {
+		return false;
+	}
+	const auto angleY = e->angleDelta().y();
+	if (angleY == 0) {
+		return false;
+	}
+	const auto maxScroll = _scroll->scrollTopMax();
+	if (maxScroll <= 0) {
+		return false;
+	}
+	const auto stepPerNotch = double(style::ConvertScale(105));
+	const auto delta = -double(angleY) * (stepPerNotch / 120.0);
+
+	// Reverse direction immediately without sluggishness.
+	if (_wheelAnim.animating() && ((_wheelPending < 0.0) != (delta < 0.0))) {
+		_wheelPending = 0.0;
+		_wheelCarry = 0.0;
+	}
+	const auto cur = _scroll->scrollTop();
+	if (!_wheelAnim.animating()
+		&& ((delta < 0.0 && cur <= 0) || (delta > 0.0 && cur >= maxScroll))) {
+		stopWheelAnimation();
+		return false;
+	}
+	const auto maxPending = double(std::max(_scroll->height(), 400)) * 3.0;
+	_wheelPending = std::clamp(_wheelPending + delta, -maxPending, maxPending);
+	if (!_wheelAnim.animating()) {
+		_wheelLastTime = crl::now();
+		_wheelAnim.start();
+	}
+	e->accept();
+	return true;
+}
+
+bool ChatScrollBar::stepWheel(crl::time now) {
+	constexpr auto kTimeConstant = 55.0;
+	constexpr auto kMaxFrameTime = crl::time(40);
+
+	const auto elapsed = std::clamp(now - _wheelLastTime, crl::time(1), kMaxFrameTime);
+	_wheelLastTime = now;
+
+	const auto part = 1.0 - std::exp(-double(elapsed) / kTimeConstant);
+	auto amount = _wheelPending * part;
+	const auto finish = (std::abs(_wheelPending - amount) < 0.5);
+	if (finish) {
+		amount = _wheelPending;
+	}
+	_wheelPending -= amount;
+	const auto total = amount + _wheelCarry;
+	const auto move = int(finish ? std::round(total) : std::trunc(total));
+	_wheelCarry = total - double(move);
+
+	if (move != 0) {
+		const auto cur = _scroll->scrollTop();
+		const auto maxScroll = _scroll->scrollTopMax();
+		const auto target = std::clamp(cur + move, 0, maxScroll);
+		if (target == cur) {
+			_wheelPending = 0.0;
+			_wheelCarry = 0.0;
+			return false;
+		}
+		_scroll->scrollToY(target);
+	}
+	if (finish) {
+		_wheelPending = 0.0;
+		_wheelCarry = 0.0;
+		return false;
+	}
+	return true;
+}
+
 void ChatScrollBar::wheelEvent(QWheelEvent *e) {
-	QCoreApplication::sendEvent(_scroll->viewport(), e);
+	if (!handleWheel(e)) {
+		QCoreApplication::sendEvent(_scroll->viewport(), e);
+	}
 }
 
 } // namespace KomaruUi
