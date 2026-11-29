@@ -2827,7 +2827,7 @@ void Message::paintFromName(
 		// Exact order: Premium emoji -> Dev face -> Supporter face -> Komaru custom -> ETG arrow.
 		if (badges.hasPremium) {
 			if (_fromNameStatus->custom) {
-				paintCustomAt(_fromNameStatus->custom, color);
+				paintCustomAt(_fromNameStatus->custom, nameFg);
 			} else {
 				st::dialogsPremiumIcon.icon.paint(p, cursorX, y, width(), color);
 				cursorX += badgeStep;
