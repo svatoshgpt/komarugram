@@ -268,9 +268,9 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 			}),
 		QMargins(
 			st::boxRowPadding.left(),
-			st::infoProfileSkip,
+			0,
 			st::boxRowPadding.right(),
-			st::infoProfileSkip));
+			st::infoProfileSkip / 2));
 	button->setCornerRadius(st::roundRadiusLarge * 2);
 	button->setPadding(st::ayuNowPlayingPadding);
 	button->setThemeColors(true);
@@ -475,7 +475,6 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 			user,
 			std::move(tracks),
 			std::move(covers)));
-		blocks.addSeparator();
 	}
 
 	if (!_savedMessages) {

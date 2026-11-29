@@ -23,13 +23,19 @@ UserpicButton {
 	uploadProgressMargin: pixels;
 }
 
-defaultChangeUserpicIcon: icon {{ "new_chat_photo", activeButtonFg }};
+uploadUserpicChangeButton: RoundButton(defaultActiveButton) {
+	textBg: windowBgActive;
+	textBgOver: windowBgActive;
+	textFg: windowFgActive;
+	textFgOver: windowFgActive;
+}
+defaultChangeUserpicIcon: icon {{ "new_chat_photo", windowFgActive }};
 defaultUploadUserpicIcon: icon {{ "upload_chat_photo", msgDateImgFg }};
 defaultUserpicButton: UserpicButton {
 	size: size(72px, 72px);
 	photoSize: 72px;
 	photoPosition: point(-1px, -1px);
-	changeButton: defaultActiveButton;
+	changeButton: uploadUserpicChangeButton;
 	changeIcon: defaultChangeUserpicIcon;
 	changeIconPosition: point(21px, 23px);
 	duration: 500;
@@ -41,12 +47,6 @@ defaultUserpicButton: UserpicButton {
 	uploadProgressMargin: 8px;
 }
 uploadUserpicSize: 32px;
-uploadUserpicChangeButton: RoundButton(defaultActiveButton) {
-	textBg: windowBgActive;
-	textBgOver: windowBgActive;
-	textFg: windowFgActive;
-	textFgOver: windowFgActive;
-}
 uploadUserpicButton: UserpicButton(defaultUserpicButton) {
 	size: size(uploadUserpicSize, uploadUserpicSize);
 	photoSize: uploadUserpicSize;

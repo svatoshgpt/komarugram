@@ -783,7 +783,7 @@ void AddLottieIconWithCircle(
 		const auto left = (circle->width() - circleSize.width()) / 2;
 		const auto top = (circle->height() - circleSize.height()) / 2;
 		p.setPen(Qt::NoPen);
-		p.setBrush(st::activeButtonBg);
+		p.setBrush(st::windowBgActive);
 		p.drawEllipse(QRect(QPoint(left, top), circleSize));
 	});
 
