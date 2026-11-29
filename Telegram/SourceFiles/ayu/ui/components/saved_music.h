@@ -41,6 +41,10 @@ public:
 	// Theme colors whatever the adaptive cover color setting says.
 	void setThemeColors(bool theme);
 	void setNowPlayingCard(bool enabled);
+	void setProfileColors(
+		std::optional<QColor> bg,
+		std::optional<QColor> bgEnd,
+		std::optional<QColor> accent);
 	void setMeta(const QString &album, const QString &platform);
 	void setExternalCover(QImage image);
 
@@ -67,6 +71,9 @@ private:
 	QString _metaText;
 
 	std::optional<QColor> _overrideBg;
+	std::optional<QColor> _profileBg;
+	std::optional<QColor> _profileBgEnd;
+	std::optional<QColor> _profileAccent;
 	std::optional<QImage> _externalCover;
 	int _radius = 0;
 	std::optional<QMargins> _padding;

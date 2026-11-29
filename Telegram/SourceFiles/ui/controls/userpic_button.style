@@ -41,10 +41,17 @@ defaultUserpicButton: UserpicButton {
 	uploadProgressMargin: 8px;
 }
 uploadUserpicSize: 32px;
+uploadUserpicChangeButton: RoundButton(defaultActiveButton) {
+	textBg: windowBgActive;
+	textBgOver: windowBgActive;
+	textFg: windowFgActive;
+	textFgOver: windowFgActive;
+}
 uploadUserpicButton: UserpicButton(defaultUserpicButton) {
 	size: size(uploadUserpicSize, uploadUserpicSize);
 	photoSize: uploadUserpicSize;
-	changeIcon: icon {{ "settings/photo", activeButtonFg }};
+	changeButton: uploadUserpicChangeButton;
+	changeIcon: icon {{ "settings/photo", windowFgActive }};
 	changeIconPosition: point(4px, 4px);
 }
 uploadUserpicButtonBorder: 2px;

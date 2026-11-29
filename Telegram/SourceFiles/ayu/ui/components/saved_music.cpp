@@ -392,6 +392,21 @@ void AyuMusicButton::setThemeColors(bool theme) {
 	}
 }
 
+void AyuMusicButton::setProfileColors(
+		std::optional<QColor> bg,
+		std::optional<QColor> bgEnd,
+		std::optional<QColor> accent) {
+	if (_profileBg == bg
+		&& _profileBgEnd == bgEnd
+		&& _profileAccent == accent) {
+		return;
+	}
+	_profileBg = bg;
+	_profileBgEnd = bgEnd;
+	_profileAccent = accent;
+	update();
+}
+
 void AyuMusicButton::setNowPlayingCard(bool enabled) {
 	if (_nowPlayingCard == enabled) {
 		return;
@@ -578,17 +593,38 @@ void AyuMusicButton::paintEvent(QPaintEvent *e) {
 		&& !_themeColors
 		&& (_nowPlayingCard || settings.adaptiveCoverColor());
 	if (!adaptive) {
-		// Material 3 surface container adapting to current Light/Dark theme.
+		// Material 3 surface container adapting to user's profile color or current theme.
 		if (_nowPlayingCard && !_overrideBg) {
 			const auto base = st::windowBgOver->c;
-			const auto accent = st::windowBgActive->c;
 			const auto isDark = (st::windowBg->c.lightness() < 128);
-			const auto tint = anim::color(base, accent, isDark ? 0.16 : 0.10);
-			QRadialGradient gradient(QPointF(width(), height() / 2.0), width() * 1.4);
-			gradient.setColorAt(0, tint);
-			gradient.setColorAt(1, base);
-			p.fillRect(rect(), gradient);
-			DrawNowPlayingPattern(p, rect(), accent, isDark ? 0.65 : 0.45);
+			if (_profileBg && _profileBg->isValid()) {
+				const auto startColor = anim::color(
+					base,
+					*_profileBg,
+					isDark ? 0.56 : 0.34);
+				const auto endColor = anim::color(
+					base,
+					(_profileBgEnd && _profileBgEnd->isValid())
+						? *_profileBgEnd
+						: *_profileBg,
+					isDark ? 0.34 : 0.18);
+				const auto patternColor = (_profileAccent && _profileAccent->isValid())
+					? *_profileAccent
+					: *_profileBg;
+				QRadialGradient gradient(QPointF(width(), height() / 2.0), width() * 1.45);
+				gradient.setColorAt(0, startColor);
+				gradient.setColorAt(1, endColor);
+				p.fillRect(rect(), gradient);
+				DrawNowPlayingPattern(p, rect(), patternColor, isDark ? 0.72 : 0.52);
+			} else {
+				const auto accent = st::windowBgActive->c;
+				const auto tint = anim::color(base, accent, isDark ? 0.16 : 0.10);
+				QRadialGradient gradient(QPointF(width(), height() / 2.0), width() * 1.4);
+				gradient.setColorAt(0, tint);
+				gradient.setColorAt(1, base);
+				p.fillRect(rect(), gradient);
+				DrawNowPlayingPattern(p, rect(), accent, isDark ? 0.65 : 0.45);
+			}
 		} else {
 			p.fillRect(e->rect(), _overrideBg ? cover.bg : st::windowBgOver->c);
 			if (_nowPlayingCard) {
@@ -626,8 +662,15 @@ void AyuMusicButton::paintEvent(QPaintEvent *e) {
 	if (_playIcon) {
 		const auto btnSize = _nowPlayingCard ? metrics.btnSize : size;
 		// Material 3 tonal / accent circular play button.
+		const auto hasProfileAccent = !adaptive
+			&& _nowPlayingCard
+			&& !_overrideBg
+			&& _profileAccent
+			&& _profileAccent->isValid();
 		const auto fg = adaptive
 			? QColor(Qt::white)
+			: hasProfileAccent
+			? *_profileAccent
 			: _overrideBg
 			? st::groupCallMembersFg->c
 			: st::windowBgActive->c;

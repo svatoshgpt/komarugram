@@ -42,7 +42,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_media_types.h"
 #include "info_profile_actions.h"
 #include "main/main_session.h"
+#include "api/api_peer_colors.h"
 #include "apiwrap.h"
+#include "data/data_emoji_statuses.h"
 #include "api/api_peer_photo.h"
 #include "lang/lang_keys.h"
 #include "ui/text/custom_emoji_helper.h"
@@ -274,6 +276,39 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 	button->setThemeColors(true);
 	button->setNowPlayingCard(true);
 	button->setPlayIconShown(true);
+	const auto applyProfileColors = [=] {
+		if (const auto collectible = user->colorCollectible();
+			collectible && collectible->centerColor.isValid()) {
+			const auto edge = collectible->edgeColor.isValid()
+				? collectible->edgeColor
+				: collectible->centerColor;
+			const auto accent = collectible->textColor.isValid()
+				? collectible->textColor
+				: collectible->centerColor;
+			button->setProfileColors(collectible->centerColor, edge, accent);
+		} else if (const auto profile = user->session().api().peerColors().colorProfileFor(user);
+			profile && !profile->bg.empty()) {
+			const auto accent = !profile->palette.empty()
+				? profile->palette.front()
+				: profile->bg.front();
+			button->setProfileColors(
+				profile->bg.front(),
+				profile->bg.back(),
+				accent);
+		} else {
+			button->setProfileColors(std::nullopt, std::nullopt, std::nullopt);
+		}
+	};
+	applyProfileColors();
+	rpl::merge(
+		style::PaletteChanged(),
+		user->session().changes().peerUpdates(
+			user,
+			Data::PeerUpdate::Flag::Color | Data::PeerUpdate::Flag::EmojiStatus
+		) | rpl::to_empty
+	) | rpl::on_next([=] {
+		applyProfileColors();
+	}, button->lifetime());
 	rpl::combine(
 		track->value(),
 		std::move(covers)
