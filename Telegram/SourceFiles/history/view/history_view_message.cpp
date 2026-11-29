@@ -2897,9 +2897,8 @@ void Message::paintFromName(
 		.elisionLines = 1,
 	});
 	const auto skipWidth = nameWidth
-		+ (hasStatusBadge
-			? (st::dialogsPremiumIcon.icon.width()
-				+ st::msgServiceFont->spacew)
+		+ (statusWidth
+			? (statusWidth + st::msgServiceFont->spacew)
 			: 0)
 		+ st::msgServiceFont->spacew;
 	availableLeft += skipWidth;
