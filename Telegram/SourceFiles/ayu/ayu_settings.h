@@ -394,6 +394,7 @@ public:
 	[[nodiscard]] bool speedBoost() const { return _speedBoost.current(); }
 	[[nodiscard]] bool inlineCalculator() const { return _inlineCalculator.current(); }
 	[[nodiscard]] bool sendMenuTranslate() const { return _sendMenuTranslate.current(); }
+	[[nodiscard]] bool gpuGifDecode() const { return _gpuGifDecode.current(); }
 
 	void setSaveDeletedMessages(bool val);
 	void setSaveMessagesHistory(bool val);
@@ -502,6 +503,7 @@ public:
 	void setSpeedBoost(bool val);
 	void setInlineCalculator(bool val);
 	void setSendMenuTranslate(bool val);
+	void setGpuGifDecode(bool val);
 
 	[[nodiscard]] rpl::producer<bool> useGlobalGhostModeValue() const { return _useGlobalGhostMode.value(); }
 	[[nodiscard]] rpl::producer<bool> useGlobalGhostModeChanges() const { return _useGlobalGhostMode.changes(); }
@@ -803,6 +805,7 @@ private:
 	rpl::variable<bool> _speedBoost = true;
 	rpl::variable<bool> _inlineCalculator = true;
 	rpl::variable<bool> _sendMenuTranslate = true;
+	rpl::variable<bool> _gpuGifDecode = false;
 
 	rpl::variable<bool> _useGlobalGhostMode = true;
 	std::map<uint64, std::unique_ptr<GhostModeAccountSettings>> _ghostAccounts;

@@ -1331,6 +1331,12 @@ void AyuSettings::setSendMenuTranslate(bool val) {
 	save();
 }
 
+void AyuSettings::setGpuGifDecode(bool val) {
+	if (_gpuGifDecode.current() == val) return;
+	_gpuGifDecode = val;
+	save();
+}
+
 void AyuSettings::setNowPlayingBio(bool val) {
 	if (_nowPlayingBio.current() == val) return;
 	_nowPlayingBio = val;
@@ -1468,6 +1474,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"speedBoost", s._speedBoost.current()},
 		{"inlineCalculator", s._inlineCalculator.current()},
 		{"sendMenuTranslate", s._sendMenuTranslate.current()},
+		{"gpuGifDecode", s._gpuGifDecode.current()},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1593,6 +1600,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._speedBoost = j.value("speedBoost", defaults._speedBoost.current());
 	s._inlineCalculator = j.value("inlineCalculator", defaults._inlineCalculator.current());
 	s._sendMenuTranslate = j.value("sendMenuTranslate", defaults._sendMenuTranslate.current());
+	s._gpuGifDecode = j.value("gpuGifDecode", defaults._gpuGifDecode.current());
 
 	if (j.contains("messageShotSettings") && j["messageShotSettings"].is_object()) {
 		j["messageShotSettings"].get_to(s._messageShotSettings);

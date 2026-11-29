@@ -52,6 +52,7 @@ constexpr Entry kStrings[] = {
 	{ "speed_boost", u"Upload & download speed boost", u"Ускорение загрузки и выгрузки" },
 	{ "inline_calculator", u"Inline calculator & rates", u"Калькулятор и курсы в поле ввода" },
 	{ "send_menu_translate", u"Translate in send menu", u"Перевод в меню отправки" },
+	{ "gpu_gif_decode", u"Hardware GIF decoding (GPU)", u"Аппаратное декодирование GIF (GPU)" },
 };
 
 } // namespace

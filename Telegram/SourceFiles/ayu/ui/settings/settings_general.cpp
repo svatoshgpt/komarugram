@@ -272,6 +272,12 @@ void BuildQoLToggles(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.getter = &AyuSettings::sendMenuTranslate,
 		.setter = &AyuSettings::setSendMenuTranslate,
 	});
+	ayu.addSettingToggle({
+		.id = u"ayu/gpuGifDecode"_q,
+		.title = Komaru::TextValue("gpu_gif_decode"),
+		.getter = &AyuSettings::gpuGifDecode,
+		.setter = &AyuSettings::setGpuGifDecode,
+	});
 
 	BuildShowPeerId(builder);
 
