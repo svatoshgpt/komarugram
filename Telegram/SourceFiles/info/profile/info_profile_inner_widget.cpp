@@ -73,6 +73,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_ayu_styles.h"
 #include "styles/style_layers.h"
 #include "ui/basic_click_handlers.h"
+#include "ui/chat/chat_style.h"
 
 
 namespace Info {
@@ -277,16 +278,25 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 	button->setNowPlayingCard(true);
 	button->setPlayIconShown(true);
 	const auto applyProfileColors = [=] {
-		if (const auto collectible = user->colorCollectible();
-			collectible && collectible->centerColor.isValid()) {
-			const auto edge = collectible->edgeColor.isValid()
-				? collectible->edgeColor
-				: collectible->centerColor;
-			const auto accent = collectible->textColor.isValid()
-				? collectible->textColor
-				: collectible->centerColor;
-			button->setProfileColors(collectible->centerColor, edge, accent);
-		} else if (const auto profile = user->session().api().peerColors().colorProfileFor(user);
+		if (const auto collectible = user->colorCollectible()) {
+			const auto dark = (st::windowBg->c.lightness() < 128);
+			const auto &accent = (dark && collectible->darkAccentColor.isValid())
+				? collectible->darkAccentColor
+				: collectible->accentColor;
+			const auto &strip = (dark && !collectible->darkStrip.empty())
+				? collectible->darkStrip
+				: collectible->strip;
+			const auto bgStart = !strip.empty() ? strip.front() : accent;
+			const auto bgEnd = !strip.empty() ? strip.back() : bgStart;
+			if (bgStart.isValid() || accent.isValid()) {
+				button->setProfileColors(
+					bgStart.isValid() ? bgStart : accent,
+					bgEnd.isValid() ? bgEnd : (bgStart.isValid() ? bgStart : accent),
+					accent.isValid() ? accent : bgStart);
+				return;
+			}
+		}
+		if (const auto profile = user->session().api().peerColors().colorProfileFor(user);
 			profile && !profile->bg.empty()) {
 			const auto accent = !profile->palette.empty()
 				? profile->palette.front()

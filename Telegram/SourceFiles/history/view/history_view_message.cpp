@@ -148,7 +148,7 @@ struct FromNameBadges {
 		result.tgStatusId = tgStatusId;
 		result.hasPremium = bool(tgStatusId) || from->isPremium();
 	}
-	if (settings.hideExteraBadges()) {
+	if (settings.hideExteraBadges() || AyuFeatures::MessageShot::isTakingShot()) {
 		return result;
 	}
 	const auto bareId = getBareID(from);
