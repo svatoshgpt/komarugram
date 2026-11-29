@@ -172,6 +172,14 @@ void LoadImage(
 		auto &cover = Covers()[key];
 		if (reply->error() == QNetworkReply::NoError) {
 			if (auto image = QImage::fromData(reply->readAll()); !image.isNull()) {
+				constexpr auto kMaxCoverSide = 160;
+				if (image.width() > kMaxCoverSide || image.height() > kMaxCoverSide) {
+					image = image.scaled(
+						kMaxCoverSide,
+						kMaxCoverSide,
+						Qt::KeepAspectRatioByExpanding,
+						Qt::SmoothTransformation);
+				}
 				cover.loading = false;
 				cover.image = std::move(image);
 				cover.updated.fire({});

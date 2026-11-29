@@ -25,22 +25,22 @@ constexpr auto kMaxWaitedSentinel = 32 * kDownloadPartSize * 16;
 
 [[nodiscard]] int StartWaitedInSession() {
 	return AyuSettings::getInstance().speedBoost()
-		? (8 * kDownloadPartSize)
+		? (6 * kDownloadPartSize)
 		: (4 * kDownloadPartSize);
 }
 
 [[nodiscard]] int MaxWaitedInSession() {
 	return AyuSettings::getInstance().speedBoost()
-		? (32 * kDownloadPartSize)
+		? (24 * kDownloadPartSize)
 		: (16 * kDownloadPartSize);
 }
 
 [[nodiscard]] int StartSessionsCount() {
-	return AyuSettings::getInstance().speedBoost() ? 4 : 1;
+	return AyuSettings::getInstance().speedBoost() ? 2 : 1;
 }
 
 [[nodiscard]] int MaxSessionsCount() {
-	return AyuSettings::getInstance().speedBoost() ? 16 : 8;
+	return AyuSettings::getInstance().speedBoost() ? 12 : 8;
 }
 constexpr auto kMaxTrackedSessionRemoves = 64;
 constexpr auto kRetryAddSessionTimeout = 8 * crl::time(1000);

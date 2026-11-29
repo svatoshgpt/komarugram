@@ -250,6 +250,7 @@ private:
 				_ws->sendBinary(pending);
 			}
 			_pendingToWs.clear();
+			_pendingBytes = 0;
 		};
 		_ws->onBinary = [=](QByteArray payload) {
 			if (_closed || !_client || payload.isEmpty()) {
@@ -277,6 +278,11 @@ private:
 		if (_wsConnected && _ws) {
 			_ws->sendBinary(encrypted);
 		} else {
+			_pendingBytes += encrypted.size();
+			if (_pendingBytes > 4 * 1024 * 1024) {
+				closeAll();
+				return;
+			}
 			_pendingToWs.push_back(encrypted);
 		}
 	}
@@ -305,6 +311,7 @@ private:
 	QByteArray _initBuf;
 	QByteArray _upInitPacket;
 	std::vector<QByteArray> _pendingToWs;
+	qsizetype _pendingBytes = 0;
 	AesCtr _clientDec;
 	AesCtr _clientEnc;
 	AesCtr _upEnc;

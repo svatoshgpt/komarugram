@@ -749,7 +749,10 @@ Message::Message(
 Message::~Message() {
 	if (_comments
 		|| _fromNameVerification
-		|| (_fromNameStatus && _fromNameStatus->custom)) {
+		|| (_fromNameStatus
+			&& (_fromNameStatus->custom
+				|| _fromNameStatus->komaruCustom
+				|| _fromNameStatus->exteraCustom))) {
 		_comments = nullptr;
 		_fromNameVerification = nullptr;
 		_fromNameStatus = nullptr;
@@ -4140,7 +4143,10 @@ void Message::createTopicButtonRipple() {
 bool Message::hasHeavyPart() const {
 	return _comments
 		|| _fromNameVerification
-		|| (_fromNameStatus && _fromNameStatus->custom)
+		|| (_fromNameStatus
+			&& (_fromNameStatus->custom
+				|| _fromNameStatus->komaruCustom
+				|| _fromNameStatus->exteraCustom))
 		|| Element::hasHeavyPart();
 }
 
@@ -4151,6 +4157,10 @@ void Message::unloadHeavyPart() {
 	if (_fromNameStatus) {
 		_fromNameStatus->custom = nullptr;
 		_fromNameStatus->id = EmojiStatusId();
+		_fromNameStatus->komaruCustom = nullptr;
+		_fromNameStatus->komaruId = EmojiStatusId();
+		_fromNameStatus->exteraCustom = nullptr;
+		_fromNameStatus->exteraId = EmojiStatusId();
 	}
 	if (const auto summaryHeader = Get<SummaryHeader>()) {
 		summaryHeader->unloadHeavyPart();
