@@ -41,9 +41,9 @@ constexpr auto kFetchTimeout = 15 * 1000;
 const auto kDefaultFace = QColor(0xFF, 0xAD, 0x32);
 
 // The face takes this share of the badge; the particles circle around it.
-constexpr auto kFaceShare = 0.74;
+constexpr auto kFaceShare = 0.86;
 // The developer art carries its own margin around the rosette.
-constexpr auto kDeveloperShare = 0.92;
+constexpr auto kDeveloperShare = 0.96;
 constexpr auto kRosettePeriod = 12000.;
 constexpr auto kParticles = 4;
 constexpr auto kOrbitPeriod = 6000.;
@@ -597,6 +597,8 @@ enum class Art : uchar {
 	mask.fill(Qt::transparent);
 	{
 		auto p = QPainter(&mask);
+		p.setRenderHints(
+			QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
 		QSvgRenderer(content).render(&p, QRectF(0, 0, size, size));
 	}
 	return cache.emplace(key, std::move(mask)).first->second;
@@ -779,7 +781,7 @@ void Paint(
 		return;
 	}
 	const auto center = QRectF(rect).center();
-	const auto ratio = style::DevicePixelRatio();
+	const auto ratio = std::max(style::DevicePixelRatio(), 2);
 	const auto time = Animated() ? double(now) : 0.;
 	const auto developer = (entry.kind == Kind::Developer);
 	const auto resolve = [&](QColor color, bool theme) {
@@ -794,8 +796,8 @@ void Paint(
 	const auto particles = resolve(entry.particles, entry.particlesTheme);
 	const auto square = [&](int size) {
 		return QRectF(
-			center.x() - size / 2.,
-			center.y() - size / 2.,
+			std::round(center.x() - size / 2.),
+			std::round(center.y() - size / 2.),
 			size,
 			size);
 	};

@@ -144,31 +144,42 @@ struct FromNameBadges {
 		return result;
 	}
 	const auto &settings = AyuSettings::getInstance();
+	// In chat messages show only ONE badge by priority:
+	// Premium -> Dev face -> Supporter face -> Komaru custom -> ETG custom/arrow.
 	if (!settings.hidePremiumStatuses()) {
 		result.tgStatusId = tgStatusId;
 		result.hasPremium = bool(tgStatusId) || from->isPremium();
+		if (result.hasPremium) {
+			return result;
+		}
 	}
 	if (settings.hideExteraBadges() || AyuFeatures::MessageShot::isTakingShot()) {
 		return result;
 	}
 	const auto bareId = getBareID(from);
-	result.devFace = KomaruBadges::Developer(bareId);
-	result.supFace = KomaruBadges::Supporter(bareId);
+	if (const auto dev = KomaruBadges::Developer(bareId)) {
+		result.devFace = dev;
+		return result;
+	}
+	if (const auto sup = KomaruBadges::Supporter(bareId)) {
+		result.supFace = sup;
+		return result;
+	}
 	if (const auto statuses = KomaruBadges::Statuses(bareId); !statuses.empty()) {
 		result.komaruCustomId = EmojiStatusId{ .documentId = statuses.front() };
+		return result;
 	}
 	if (isCustomBadgePeer(bareId)) {
 		const auto custom = getCustomBadge(bareId);
 		if (custom.emojiStatusId) {
 			result.exteraCustomId = custom.emojiStatusId;
+			return result;
 		}
 	}
-	if (!result.exteraCustomId) {
-		if (isExteraPeer(bareId)) {
-			result.exteraOfficial = true;
-		} else if (isSupporterPeer(bareId)) {
-			result.exteraSupporter = true;
-		}
+	if (isExteraPeer(bareId)) {
+		result.exteraOfficial = true;
+	} else if (isSupporterPeer(bareId)) {
+		result.exteraSupporter = true;
 	}
 	return result;
 }
