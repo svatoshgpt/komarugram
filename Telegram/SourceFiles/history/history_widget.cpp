@@ -568,6 +568,11 @@ HistoryWidget::HistoryWidget(
 		updateColorHint();
 		updateRateHint();
 	}, _field->lifetime());
+	_field->scrollTop().changes(
+	) | rpl::on_next([=] {
+		updateColorHint();
+		updateRateHint();
+	}, _field->lifetime());
 	KomaruCryptoRates::Updated(
 	) | rpl::on_next([=] {
 		updateRateHint();
@@ -2559,7 +2564,7 @@ void HistoryWidget::fieldChanged() {
 
 void HistoryWidget::updateRateHint() {
 	const auto &text = _field->getLastText();
-	const auto hint = (_editMsgId || _inlineBot)
+	const auto hint = _inlineBot
 		? QString()
 		: KomaruCryptoRates::Completion(text);
 	_rateHint = hint;
@@ -2569,31 +2574,33 @@ void HistoryWidget::updateRateHint() {
 		}
 		return;
 	}
-	// Drawn by us after the text, the field placeholder hides once typed over.
+	const auto edit = _field->rawTextEdit();
+	const auto viewport = edit->viewport();
+	// Drawn inside viewport right after the cursor as semi-transparent ghost text.
 	if (!_rateHintWidget) {
-		_rateHintWidget = Ui::CreateChild<Ui::RpWidget>(_field.data());
+		_rateHintWidget = Ui::CreateChild<Ui::RpWidget>(viewport);
 		_rateHintWidget->setAttribute(Qt::WA_TransparentForMouseEvents);
 		_rateHintWidget->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(_rateHintWidget);
 			p.setFont(st::historyComposeField.style.font);
-			p.setPen(st::historyComposeField.placeholderFg);
+			auto fg = st::historyComposeField.textFg->c;
+			fg.setAlphaF(0.45);
+			p.setPen(fg);
 			p.drawText(
 				_rateHintWidget->rect(),
 				Qt::AlignLeft | Qt::AlignVCenter,
 				_rateHint);
 		}, _rateHintWidget->lifetime());
 	}
-	const auto edit = _field->rawTextEdit();
 	auto cursor = edit->textCursor();
 	cursor.movePosition(QTextCursor::End);
 	const auto rect = edit->cursorRect(cursor);
 	const auto &font = st::historyComposeField.style.font;
 	const auto skip = text.endsWith(' ') ? 0 : font->spacew;
-	const auto point = edit->viewport()->mapTo(
-		_field.data(),
-		QPoint(rect.x() + rect.width() + skip, rect.y()));
-	const auto width = std::max(_field->width() - point.x(), 0);
-	_rateHintWidget->setGeometry(QRect(point, QSize(width, rect.height())));
+	const auto x = rect.x() + rect.width() + skip;
+	const auto width = std::max(viewport->width() - x, 0);
+	_rateHintWidget->setGeometry(QRect(x, rect.y(), width, rect.height()));
+	_rateHintWidget->raise();
 	_rateHintWidget->show();
 	_rateHintWidget->update();
 }
@@ -2608,8 +2615,10 @@ void HistoryWidget::updateColorHint() {
 		}
 		return;
 	}
+	const auto edit = _field->rawTextEdit();
+	const auto viewport = edit->viewport();
 	if (!_colorHint) {
-		_colorHint = Ui::CreateChild<Ui::RpWidget>(_field.data());
+		_colorHint = Ui::CreateChild<Ui::RpWidget>(viewport);
 		_colorHint->setAttribute(Qt::WA_TransparentForMouseEvents);
 		_colorHint->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(_colorHint);
@@ -2622,18 +2631,15 @@ void HistoryWidget::updateColorHint() {
 		}, _colorHint->lifetime());
 	}
 	_colorHintColor = color;
-	const auto edit = _field->rawTextEdit();
 	auto cursor = edit->textCursor();
 	cursor.movePosition(QTextCursor::End);
 	const auto rect = edit->cursorRect(cursor);
 	const auto size = rect.height() * 4 / 5;
 	const auto skip = text.endsWith(' ') ? 0 : (rect.height() / 4);
-	const auto point = edit->viewport()->mapTo(
-		_field.data(),
-		QPoint(
-			rect.x() + rect.width() + skip,
-			rect.y() + (rect.height() - size) / 2));
-	_colorHint->setGeometry(QRect(point, QSize(size, size)));
+	const auto x = rect.x() + rect.width() + skip;
+	const auto y = rect.y() + (rect.height() - size) / 2;
+	_colorHint->setGeometry(QRect(x, y, size, size));
+	_colorHint->raise();
 	_colorHint->show();
 	_colorHint->update();
 }

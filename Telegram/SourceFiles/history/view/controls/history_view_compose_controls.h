@@ -446,6 +446,9 @@ private:
 
 	void escape();
 	void fieldChanged();
+	void updateRateHint();
+	void updateColorHint();
+	bool acceptRateHint();
 	[[nodiscard]] bool suppressSendAction() const;
 	void toggleTabbedSelectorMode();
 	void createTabbedPanel();
@@ -593,6 +596,10 @@ private:
 	ChatHelpers::RichPasteOfferThrottle _richPasteOfferThrottle;
 	std::shared_ptr<QMimeData> _pendingRichPaste;
 	const not_null<Ui::InputField*> _field;
+	QString _rateHint;
+	Ui::RpWidget *_rateHintWidget = nullptr;
+	Ui::RpWidget *_colorHint = nullptr;
+	QColor _colorHintColor;
 	std::unique_ptr<Controls::RichDraftPreview> _richDraftPreview;
 	base::unique_qptr<Ui::RpWidget> _fieldDisabled;
 	Ui::IconButton * const _botCommandStart = nullptr;

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_compose_controls.h"
 
+#include "ayu/features/komaru/color_swatch.h"
+#include "ayu/features/komaru/crypto_rates.h"
 #include "history/view/controls/history_view_bot_menu_button.h"
 
 #include "base/call_delayed.h"
@@ -3321,9 +3323,21 @@ void ComposeControls::initField() {
 	_field->heightChanges(
 	) | rpl::on_next([=] {
 		updateHeight();
+		updateColorHint();
+		updateRateHint();
 		updateAiButtonVisibility();
 		updateSendAsFileVisibility();
 		updateExpandButtonVisibility();
+	}, _field->lifetime());
+	_field->tabbed(
+	) | rpl::on_next([=](not_null<Ui::InputField::TabbedRequest*> request) {
+		if (!request->backward && acceptRateHint()) {
+			request->handled = true;
+		}
+	}, _field->lifetime());
+	KomaruCryptoRates::Updated(
+	) | rpl::on_next([=] {
+		updateRateHint();
 	}, _field->lifetime());
 	_field->changes(
 	) | rpl::on_next([=] {
@@ -3369,6 +3383,8 @@ void ComposeControls::initField() {
 			rawTextEdit,
 			&QTextEdit::cursorPositionChanged)
 	) | rpl::on_next([=] {
+		updateColorHint();
+		updateRateHint();
 		saveDraftDelayed();
 	}, _field->lifetime());
 }
@@ -3568,6 +3584,8 @@ void ComposeControls::fieldChanged() {
 	const auto scheduledVisible = _scheduled && !_scheduled->isHidden();
 	const auto ttlVisible = _ttlInfo && !_ttlInfo->isHidden();
 	updateSendButtonType();
+	updateRateHint();
+	updateColorHint();
 	_hasSendText = _field->isVisible() && HasSendText(_field);
 	_fieldCharsCountManager.setCount(Ui::ComputeFieldCharacterCount(_field));
 	const auto commandShown = updateBotCommandShown();
@@ -6717,6 +6735,98 @@ QString ComposeControls::fieldLastText() const {
 
 void ComposeControls::undoFieldChange() {
 	_field->document()->undo();
+}
+
+void ComposeControls::updateRateHint() {
+	const auto &text = _field->getLastText();
+	const auto hint = _inlineBot
+		? QString()
+		: KomaruCryptoRates::Completion(text);
+	_rateHint = hint;
+	if (hint.isEmpty()) {
+		if (_rateHintWidget) {
+			_rateHintWidget->hide();
+		}
+		return;
+	}
+	const auto edit = _field->rawTextEdit();
+	const auto viewport = edit->viewport();
+	if (!_rateHintWidget) {
+		_rateHintWidget = Ui::CreateChild<Ui::RpWidget>(viewport);
+		_rateHintWidget->setAttribute(Qt::WA_TransparentForMouseEvents);
+		_rateHintWidget->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(_rateHintWidget);
+			p.setFont(_st.field.style.font);
+			auto fg = _st.field.textFg->c;
+			fg.setAlphaF(0.45);
+			p.setPen(fg);
+			p.drawText(
+				_rateHintWidget->rect(),
+				Qt::AlignLeft | Qt::AlignVCenter,
+				_rateHint);
+		}, _rateHintWidget->lifetime());
+	}
+	auto cursor = edit->textCursor();
+	cursor.movePosition(QTextCursor::End);
+	const auto rect = edit->cursorRect(cursor);
+	const auto &font = _st.field.style.font;
+	const auto skip = text.endsWith(' ') ? 0 : font->spacew;
+	const auto x = rect.x() + rect.width() + skip;
+	const auto width = std::max(viewport->width() - x, 0);
+	_rateHintWidget->setGeometry(QRect(x, rect.y(), width, rect.height()));
+	_rateHintWidget->raise();
+	_rateHintWidget->show();
+	_rateHintWidget->update();
+}
+
+void ComposeControls::updateColorHint() {
+	const auto &text = _field->getLastText();
+	const auto color = KomaruColorSwatch::TrailingColor(text);
+	if (!color.isValid()) {
+		if (_colorHint) {
+			_colorHint->hide();
+		}
+		return;
+	}
+	const auto edit = _field->rawTextEdit();
+	const auto viewport = edit->viewport();
+	if (!_colorHint) {
+		_colorHint = Ui::CreateChild<Ui::RpWidget>(viewport);
+		_colorHint->setAttribute(Qt::WA_TransparentForMouseEvents);
+		_colorHint->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(_colorHint);
+			const auto line = style::ConvertScale(1);
+			KomaruColorSwatch::Paint(
+				p,
+				_colorHint->rect().marginsRemoved({ line, line, line, line }),
+				_colorHintColor,
+				_st.field.textFg->c);
+		}, _colorHint->lifetime());
+	}
+	_colorHintColor = color;
+	auto cursor = edit->textCursor();
+	cursor.movePosition(QTextCursor::End);
+	const auto rect = edit->cursorRect(cursor);
+	const auto size = rect.height() * 4 / 5;
+	const auto skip = text.endsWith(' ') ? 0 : (rect.height() / 4);
+	const auto x = rect.x() + rect.width() + skip;
+	const auto y = rect.y() + (rect.height() - size) / 2;
+	_colorHint->setGeometry(QRect(x, y, size, size));
+	_colorHint->raise();
+	_colorHint->show();
+	_colorHint->update();
+}
+
+bool ComposeControls::acceptRateHint() {
+	if (_rateHint.isEmpty()) {
+		return false;
+	}
+	auto cursor = _field->textCursor();
+	cursor.movePosition(QTextCursor::End);
+	const auto &text = _field->getLastText();
+	cursor.insertText((text.endsWith(' ') ? QString() : u" "_q) + _rateHint);
+	_field->setTextCursor(cursor);
+	return true;
 }
 
 void ComposeControls::selectAllFieldText() {
