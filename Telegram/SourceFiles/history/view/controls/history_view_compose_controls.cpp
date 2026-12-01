@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ayu/features/komaru/color_swatch.h"
 #include "ayu/features/komaru/crypto_rates.h"
-#include "ayu/features/translator/translate_manager.h"
+#include "ayu/features/translator/ayu_translator.h"
 #include "api/api_text_entities.h"
 #include "history/view/controls/history_view_bot_menu_button.h"
 

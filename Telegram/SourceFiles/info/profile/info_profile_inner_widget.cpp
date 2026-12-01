@@ -279,7 +279,7 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 	button->setPlayIconShown(true);
 	const auto sectionBg = result->lifetime().make_state<std::optional<QColor>>();
 	result->paintRequest() | rpl::on_next([=](QRect clip) {
-		if (*sectionBg && sectionBg->isValid()) {
+		if (*sectionBg && (*sectionBg)->isValid()) {
 			QPainter(result).fillRect(clip, **sectionBg);
 		}
 	}, result->lifetime());
