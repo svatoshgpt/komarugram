@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/vertical_blocks.h"
 #include "ui/rp_widget.h"
 
+class UserData;
+
 namespace Data {
 class ForumTopic;
 class SavedSublist;
@@ -127,6 +129,13 @@ private:
 	object_ptr<RpWidget> _content;
 
 };
+
+void AddNowPlayingBlock(
+	not_null<Ui::VerticalLayout*> container,
+	Ui::VerticalBlocks &blocks,
+	not_null<Controller*> controller,
+	not_null<UserData*> user,
+	int topSkipHeight);
 
 } // namespace Profile
 } // namespace Info

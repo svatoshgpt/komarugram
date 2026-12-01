@@ -6889,7 +6889,7 @@ void ComposeControls::translateComposeField(const QString &toLang) {
 		MTP_string(text.text),
 		Api::EntitiesToMTP(
 			&session(),
-			text.entities,
+			TextUtilities::ConvertTextTagsToEntities(text.tags),
 			Api::ConvertOption::SkipLocal)));
 	using Flag = MTPmessages_TranslateText::Flag;
 	const auto guard = base::make_weak(_field.get());

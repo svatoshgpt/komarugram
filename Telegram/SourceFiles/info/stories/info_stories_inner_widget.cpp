@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/peer_gifts/info_peer_gifts_widget.h"
 #include "info/profile/info_profile_actions.h"
 #include "info/profile/info_profile_icon.h"
+#include "info/profile/info_profile_inner_widget.h"
 #include "info/profile/info_profile_top_bar.h"
 #include "info/profile/info_profile_values.h"
 #include "info/profile/info_profile_widget.h"
@@ -306,11 +307,18 @@ void InnerWidget::createProfileTop() {
 	startTop();
 
 	const auto skip = st::infoProfileSkip;
-	Ui::AddSkip(_top, skip);
+	const auto user = _peer->asUser();
+	const auto hasNowPlayingSlot = (user && !user->isBot());
+	if (!hasNowPlayingSlot) {
+		Ui::AddSkip(_top, skip);
+	}
 	auto blocks = Ui::VerticalBlocks(_top, {
 		.skip = skip,
 		.duration = st::infoSlideDuration,
 	});
+	if (hasNowPlayingSlot) {
+		Profile::AddNowPlayingBlock(_top, blocks, _controller, user, skip);
+	}
 	Profile::AddDetailsBlocks(
 		blocks,
 		_controller,

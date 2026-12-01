@@ -215,6 +215,7 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 
 [[nodiscard]] Ui::VerticalBlocks::Part NowPlayingSection(
 		not_null<Ui::RpWidget*> parent,
+		not_null<Controller*> controller,
 		not_null<UserData*> user,
 		rpl::producer<NowPlayingTrack> tracks,
 		rpl::producer<QImage> covers) {
@@ -235,33 +236,19 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 			std::nullopt,
 			[=] {
 				const auto current = track->current();
-				const auto &list = user->owner().savedMusic().list(user->id);
-				HistoryItem *matched = nullptr;
-				if (current && !list.empty()) {
-					const auto wantedTitle = current->title.trimmed().toLower();
-					for (const auto &item : list) {
-						const auto media = item->media();
-						const auto doc = media ? media->document() : nullptr;
-						const auto song = doc ? doc->song() : nullptr;
-						if (song && song->title.trimmed().toLower() == wantedTitle) {
-							matched = item;
-							break;
-						}
-					}
-					if (!matched && current->platform == u"TELEGRAM"_q) {
-						matched = list.front();
-					}
+				const auto isExternalApi = current
+					&& !current->platform.isEmpty()
+					&& (current->platform.toUpper() != u"TELEGRAM"_q)
+					&& !url->isEmpty();
+				if (isExternalApi) {
+					UrlClickHandler::Open(*url);
+					return;
 				}
-				if (matched) {
-					if (const auto media = matched->media()) {
-						if (const auto doc = media->document()) {
-							::Media::Player::instance()->play({
-								doc,
-								matched->fullId(),
-							});
-							return;
-						}
-					}
+				const auto &list = user->owner().savedMusic().list(user->id);
+				if (!list.empty()
+					|| (current && current->platform == u"TELEGRAM"_q)) {
+					controller->showSection(Info::Saved::MakeMusic(user));
+					return;
 				}
 				if (!url->isEmpty()) {
 					UrlClickHandler::Open(*url);
@@ -412,6 +399,35 @@ void AddUnofficialSecurityRiskWarning(
 
 } // namespace
 
+void AddNowPlayingBlock(
+		not_null<Ui::VerticalLayout*> container,
+		Ui::VerticalBlocks &blocks,
+		not_null<Controller*> controller,
+		not_null<UserData*> user,
+		int topSkipHeight) {
+	auto tracks = (user->isSelf()
+		? SelfTrackValue(user)
+		: OtherTrackValue(user)
+	) | rpl::start_spawning(container->lifetime());
+	auto covers = OfficialCoverValue(rpl::duplicate(tracks));
+	auto topSkip = container->add(
+		object_ptr<Ui::SlideWrap<Ui::FixedHeightWidget>>(
+			container,
+			object_ptr<Ui::FixedHeightWidget>(container, topSkipHeight)));
+	topSkip->toggleOn(
+		rpl::duplicate(tracks) | rpl::map([](const NowPlayingTrack &t) {
+			return !t.has_value();
+		}),
+		anim::type::instant);
+	blocks.add(NowPlayingSection(
+		container,
+		controller,
+		user,
+		std::move(tracks),
+		std::move(covers)));
+	blocks.addSeparator();
+}
+
 InnerWidget::InnerWidget(
 	QWidget *parent,
 	not_null<Controller*> controller,
@@ -483,26 +499,7 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 	}
 
 	if (hasNowPlayingSlot) {
-		auto tracks = (user->isSelf()
-			? SelfTrackValue(user)
-			: OtherTrackValue(user)
-		) | rpl::start_spawning(result->lifetime());
-		auto covers = OfficialCoverValue(rpl::duplicate(tracks));
-		auto topSkip = result->add(
-			object_ptr<Ui::SlideWrap<Ui::FixedHeightWidget>>(
-				result.data(),
-				object_ptr<Ui::FixedHeightWidget>(result.data(), skip)));
-		topSkip->toggleOn(
-			rpl::duplicate(tracks) | rpl::map([](const NowPlayingTrack &t) {
-				return !t.has_value();
-			}),
-			anim::type::instant);
-		blocks.add(NowPlayingSection(
-			result.data(),
-			user,
-			std::move(tracks),
-			std::move(covers)));
-		blocks.addSeparator();
+		AddNowPlayingBlock(result.data(), blocks, _controller, user, skip);
 	}
 
 	if (!_savedMessages) {
