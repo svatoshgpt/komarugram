@@ -253,7 +253,9 @@ bool FFMpegReaderImplementation::renderFrame(
 			toSize,
 			AV_PIX_FMT_BGRA,
 			&_swsContext,
-			shrunk ? SWS_AREA : 0);
+			_codecContext->hw_device_ctx
+				? SWS_FAST_BILINEAR
+				: (shrunk ? SWS_AREA : 0));
 		if (!_swsContext) {
 			LOG(("Gif Error: Unable to create sws context %1").arg(logData()));
 			return false;
@@ -338,13 +340,11 @@ bool FFMpegReaderImplementation::start(Mode mode, crl::time &positionMs) {
 	}
 
 	const auto *codecpar = _fmtContext->streams[_streamId]->codecpar;
-	const auto pixelArea = int64(codecpar->width) * int64(codecpar->height);
-	const auto isLargeNonAlpha = (pixelArea >= 480LL * 360LL)
-		&& (codecpar->format != AV_PIX_FMT_YUVA420P)
-		&& (codecpar->format != AV_PIX_FMT_RGBA)
-		&& (codecpar->format != AV_PIX_FMT_BGRA);
+	const auto hasAlphaFormat = (codecpar->format == AV_PIX_FMT_YUVA420P)
+		|| (codecpar->format == AV_PIX_FMT_RGBA)
+		|| (codecpar->format == AV_PIX_FMT_BGRA);
 	if (_mode != Mode::Inspecting
-		&& isLargeNonAlpha
+		&& !hasAlphaFormat
 		&& AyuSettings::getInstance().gpuGifDecode()) {
 		if (auto hw = FFmpeg::MakeCodecPointer({
 			.stream = _fmtContext->streams[_streamId],
