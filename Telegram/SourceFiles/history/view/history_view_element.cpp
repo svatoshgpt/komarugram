@@ -2446,9 +2446,9 @@ void Element::setTextWithLinks(
 		clearSpecialOnlyEmoji();
 		_text.setMarkedText(
 			st::messageTextStyle,
-			AyuUi::AddColorSwatches(text),
+			text,
 			options,
-			AyuUi::WithColorSwatches(context));
+			context);
 		if (!item->_text.empty() && _text.isEmpty()){
 			// If server has allowed some text that we've trim-ed entirely,
 			// just replace it with something so that UI won't look buggy.

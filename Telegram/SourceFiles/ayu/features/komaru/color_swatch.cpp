@@ -127,7 +127,7 @@ TextWithEntities AddSwatches(TextWithEntities text) {
 				entity.shrinkFromRight(-1);
 			}
 		}
-		text.text.insert(at, QChar(' '));
+		text.text.insert(at, QChar(0x25A0));
 		text.entities.push_back(EntityInText(
 			EntityType::CustomEmoji,
 			at,
