@@ -261,22 +261,10 @@ void BuildQoLToggles(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.setter = &AyuSettings::setSpeedBoost,
 	});
 	ayu.addSettingToggle({
-		.id = u"ayu/inlineCalculator"_q,
-		.title = Komaru::TextValue("inline_calculator"),
-		.getter = &AyuSettings::inlineCalculator,
-		.setter = &AyuSettings::setInlineCalculator,
-	});
-	ayu.addSettingToggle({
 		.id = u"ayu/sendMenuTranslate"_q,
 		.title = Komaru::TextValue("send_menu_translate"),
 		.getter = &AyuSettings::sendMenuTranslate,
 		.setter = &AyuSettings::setSendMenuTranslate,
-	});
-	ayu.addSettingToggle({
-		.id = u"ayu/gpuGifDecode"_q,
-		.title = Komaru::TextValue("gpu_gif_decode"),
-		.getter = &AyuSettings::gpuGifDecode,
-		.setter = &AyuSettings::setGpuGifDecode,
 	});
 
 	BuildShowPeerId(builder);

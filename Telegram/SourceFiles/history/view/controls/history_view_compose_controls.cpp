@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ayu/features/komaru/color_swatch.h"
 #include "ayu/features/komaru/crypto_rates.h"
+#include "ayu/features/translator/translate_manager.h"
+#include "api/api_text_entities.h"
 #include "history/view/controls/history_view_bot_menu_button.h"
 
 #include "base/call_delayed.h"
@@ -4252,6 +4254,8 @@ void ComposeControls::setupSendMenu(
 	const auto sendAction = [=](Action action, Details details) {
 		if (action.type == ActionType::AiCompose) {
 			showAiComposeBox();
+		} else if (action.type == ActionType::Translate) {
+			translateComposeField(action.translateToLang);
 		} else if (action.type == ActionType::ChangePrice) {
 			_chosenStarsCount = details.price.value_or(0);
 			updateSendButtonType();
@@ -6774,7 +6778,10 @@ void ComposeControls::updateRateHint() {
 	cursor.movePosition(QTextCursor::End);
 	const auto rect = edit->cursorRect(cursor);
 	const auto &font = _st.field.style.font;
-	const auto skip = text.endsWith(' ') ? 0 : font->spacew;
+	const auto eq = text.lastIndexOf('=');
+	const auto needSpace = !text.endsWith(' ')
+		&& (eq > 0 && text[eq - 1].isSpace());
+	const auto skip = needSpace ? font->spacew : 0;
 	const auto x = rect.x() + rect.width() + skip;
 	const auto width = std::max(viewport->width() - x, 0);
 	const auto wasHidden = _rateHintWidget->isHidden();
@@ -6841,9 +6848,80 @@ bool ComposeControls::acceptRateHint() {
 	auto cursor = _field->textCursor();
 	cursor.movePosition(QTextCursor::End);
 	const auto &text = _field->getLastText();
-	cursor.insertText((text.endsWith(' ') ? QString() : u" "_q) + _rateHint);
+	const auto eq = text.lastIndexOf('=');
+	const auto needSpace = !text.endsWith(' ')
+		&& (eq > 0 && text[eq - 1].isSpace());
+	cursor.insertText((needSpace ? u" "_q : QString()) + _rateHint);
 	_field->setTextCursor(cursor);
 	return true;
+}
+
+void ComposeControls::translateComposeField(const QString &toLang) {
+	const auto text = getTextWithAppliedMarkdown();
+	if (text.text.trimmed().isEmpty()) {
+		return;
+	}
+	if (!Ayu::Translator::TranslateManager::currentInstance()) {
+		Ayu::Translator::TranslateManager::init();
+	}
+	const auto manager = Ayu::Translator::TranslateManager::currentInstance();
+	if (!manager) {
+		return;
+	}
+	auto targetLang = toLang;
+	if (targetLang.isEmpty()) {
+		auto hasCyrillic = false;
+		for (const auto ch : text.text) {
+			const auto u = ch.unicode();
+			if (u >= 0x0400 && u <= 0x04FF) {
+				hasCyrillic = true;
+				break;
+			}
+		}
+		targetLang = hasCyrillic ? u"en"_q : u"ru"_q;
+	}
+	auto provider = AyuSettings::getInstance().translationProvider();
+	if (provider == TranslationProvider::Telegram && !session().premium()) {
+		provider = TranslationProvider::Google;
+	}
+	auto texts = QVector<MTPTextWithEntities>();
+	texts.push_back(MTP_textWithEntities(
+		MTP_string(text.text),
+		Api::EntitiesToMTP(
+			&session(),
+			text.entities,
+			Api::ConvertOption::SkipLocal)));
+	using Flag = MTPmessages_TranslateText::Flag;
+	const auto guard = base::make_weak(_field.get());
+	manager->request(
+		&session(),
+		MTP_flags(Flag::f_text),
+		MTP_inputPeerEmpty(),
+		MTPVector<MTPint>(),
+		MTP_vector<MTPTextWithEntities>(texts),
+		MTP_string(targetLang),
+		provider
+	).done([=](const MTPmessages_TranslatedText &result) {
+		if (!guard) {
+			return;
+		}
+		const auto &list = result.data().vresult().v;
+		if (list.isEmpty()) {
+			_show->showToast(tr::lng_translate_box_error(tr::now));
+			return;
+		}
+		const auto translated = Api::ParseTextWithEntities(
+			&session(),
+			list.front());
+		setText({
+			translated.text,
+			TextUtilities::ConvertEntitiesToTextTags(translated.entities),
+		});
+	}).fail([=] {
+		if (guard) {
+			_show->showToast(tr::lng_translate_box_error(tr::now));
+		}
+	});
 }
 
 void ComposeControls::selectAllFieldText() {

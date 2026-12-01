@@ -1325,6 +1325,12 @@ void AyuSettings::setInlineCalculator(bool val) {
 	save();
 }
 
+void AyuSettings::setInlineCalculatorCurrency(const QString &val) {
+	if (_inlineCalculatorCurrency.current() == val) return;
+	_inlineCalculatorCurrency = val;
+	save();
+}
+
 void AyuSettings::setSendMenuTranslate(bool val) {
 	if (_sendMenuTranslate.current() == val) return;
 	_sendMenuTranslate = val;
@@ -1473,6 +1479,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"hdPhotos", s._hdPhotos.current()},
 		{"speedBoost", s._speedBoost.current()},
 		{"inlineCalculator", s._inlineCalculator.current()},
+		{"inlineCalculatorCurrency", s._inlineCalculatorCurrency.current()},
 		{"sendMenuTranslate", s._sendMenuTranslate.current()},
 		{"gpuGifDecode", s._gpuGifDecode.current()},
 		{"messageShotSettings", s._messageShotSettings}
@@ -1599,6 +1606,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._hdPhotos = j.value("hdPhotos", defaults._hdPhotos.current());
 	s._speedBoost = j.value("speedBoost", defaults._speedBoost.current());
 	s._inlineCalculator = j.value("inlineCalculator", defaults._inlineCalculator.current());
+	s._inlineCalculatorCurrency = j.value("inlineCalculatorCurrency", defaults._inlineCalculatorCurrency.current());
 	s._sendMenuTranslate = j.value("sendMenuTranslate", defaults._sendMenuTranslate.current());
 	s._gpuGifDecode = j.value("gpuGifDecode", defaults._gpuGifDecode.current());
 

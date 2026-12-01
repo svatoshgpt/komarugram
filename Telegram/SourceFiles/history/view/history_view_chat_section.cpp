@@ -3443,6 +3443,9 @@ SendMenu::Details ChatWidget::sendMenuDetails() const {
 	const auto aiComposeAllowed =
 		!_composeControls->getTextWithAppliedMarkdown().text.isEmpty()
 		&& !session().data().aiComposeTones().list().empty();
+	const auto translateAllowed =
+		!_composeControls->getTextWithAppliedMarkdown().text.isEmpty()
+		&& AyuSettings::getInstance().sendMenuTranslate();
 	return SendMenu::Details{
 		.type = type,
 		.barePeerId = (_sublist
@@ -3451,6 +3454,7 @@ SendMenu::Details ChatWidget::sendMenuDetails() const {
 		.bareTopicRootId = _topic ? _topic->rootId().bare : 0,
 		.effectAllowed = _peer->isUser(),
 		.aiComposeAllowed = aiComposeAllowed,
+		.translateAllowed = translateAllowed,
 	};
 }
 

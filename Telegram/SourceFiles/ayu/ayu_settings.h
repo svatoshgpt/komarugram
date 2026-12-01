@@ -393,6 +393,8 @@ public:
 	[[nodiscard]] bool hdPhotos() const { return _hdPhotos.current(); }
 	[[nodiscard]] bool speedBoost() const { return _speedBoost.current(); }
 	[[nodiscard]] bool inlineCalculator() const { return _inlineCalculator.current(); }
+	[[nodiscard]] const QString &inlineCalculatorCurrency() const { return _inlineCalculatorCurrency.current(); }
+	[[nodiscard]] rpl::producer<QString> inlineCalculatorCurrencyValue() const { return _inlineCalculatorCurrency.value(); }
 	[[nodiscard]] bool sendMenuTranslate() const { return _sendMenuTranslate.current(); }
 	[[nodiscard]] bool gpuGifDecode() const { return _gpuGifDecode.current(); }
 
@@ -502,6 +504,7 @@ public:
 	void setHdPhotos(bool val);
 	void setSpeedBoost(bool val);
 	void setInlineCalculator(bool val);
+	void setInlineCalculatorCurrency(const QString &val);
 	void setSendMenuTranslate(bool val);
 	void setGpuGifDecode(bool val);
 
@@ -804,6 +807,7 @@ private:
 	rpl::variable<bool> _hdPhotos = true;
 	rpl::variable<bool> _speedBoost = true;
 	rpl::variable<bool> _inlineCalculator = true;
+	rpl::variable<QString> _inlineCalculatorCurrency;
 	rpl::variable<bool> _sendMenuTranslate = true;
 	rpl::variable<bool> _gpuGifDecode = false;
 

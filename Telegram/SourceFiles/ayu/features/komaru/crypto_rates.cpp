@@ -243,6 +243,13 @@ void RequestRates() {
 }
 
 [[nodiscard]] QString LocalCurrency(bool russianHint) {
+	const auto custom = AyuSettings::getInstance()
+		.inlineCalculatorCurrency()
+		.trimmed()
+		.toUpper();
+	if (!custom.isEmpty()) {
+		return custom;
+	}
 	const auto territory = QLocale::system().territory();
 	switch (territory) {
 	case QLocale::Russia: return u"RUB"_q;
@@ -1706,7 +1713,8 @@ private:
 [[nodiscard]] QString TryShorthandRate(
 		const QString &expr,
 		const QString &afterEquals,
-		bool russian) {
+		bool russian,
+		bool compact) {
 	auto s = expr.trimmed();
 	const auto lower = s.toLower();
 	if (lower.startsWith(u"курс "_q)) {
@@ -1764,14 +1772,17 @@ private:
 	if (formatted.isEmpty()) {
 		return QString();
 	}
-	return fromAfter ? formatted : (formatted + QChar(0x00A0) + dst->label(russian));
+	const auto unitSep = compact ? QString() : QString(QChar(0x00A0));
+	return fromAfter ? formatted : (formatted + unitSep + dst->label(russian));
 }
 
 [[nodiscard]] QString EvaluateExpression(
 		const QString &expr,
 		const QString &afterEquals,
-		bool russian) {
+		bool russian,
+		bool compact) {
 	const auto decimalSep = russian ? QChar(',') : QChar('.');
+	const auto unitSep = compact ? QString() : QString(QChar(0x00A0));
 
 	// 1. Base conversion functions: hex(255), dec(ff, 16), bin(42), oct(64)
 	if (afterEquals.isEmpty()) {
@@ -1781,7 +1792,7 @@ private:
 	}
 
 	// 1b. Shorthand rate queries: "btc =", "ton =", "$ =", "ton в $ =", "курс btc ="
-	if (const auto rateRes = TryShorthandRate(expr, afterEquals, russian); !rateRes.isEmpty()) {
+	if (const auto rateRes = TryShorthandRate(expr, afterEquals, russian, compact); !rateRes.isEmpty()) {
 		return rateRes;
 	}
 
@@ -1839,7 +1850,7 @@ private:
 			// User already typed the currency after "=" (e.g. "1.5 btc = $")
 			return formatted;
 		}
-		return formatted + QChar(0x00A0) + dstUnit.label(russian);
+		return formatted + unitSep + dstUnit.label(russian);
 	}
 
 	// Case B: Physical unit / Duration
@@ -1854,7 +1865,7 @@ private:
 			if (formatted.isEmpty()) return QString();
 			return trailingTarget
 				? formatted
-				: (formatted + QChar(0x00A0) + target->label(russian));
+				: (formatted + unitSep + target->label(russian));
 		}
 		if (parsed->unit->kind == UnitKind::Duration) {
 			const auto totalSec = parsed->unit->toBase(parsed->num);
@@ -1869,7 +1880,7 @@ private:
 			if (!converted) return QString();
 			const auto formatted = FormatNumber(*converted, decimalSep, 2, true);
 			if (formatted.isEmpty()) return QString();
-			return formatted + QChar(0x00A0) + implicit->label(russian);
+			return formatted + unitSep + implicit->label(russian);
 		}
 		if (parser.operators == 0) {
 			return QString();
@@ -1877,7 +1888,7 @@ private:
 		const auto formatted = FormatNumber(parsed->num, decimalSep, 4, true);
 		return formatted.isEmpty()
 			? QString()
-			: (formatted + QChar(0x00A0) + parsed->unit->label(russian));
+			: (formatted + unitSep + parsed->unit->label(russian));
 	}
 
 	// Case C: Plain math expression (must have at least 1 operator or base literal)
@@ -1913,6 +1924,8 @@ QString Completion(const QString &text) {
 	}
 
 	const auto russian = HasCyrillic(segment) || HasCyrillic(afterEquals);
+	const auto compact = !segment.contains(' ')
+		&& (eqIdx > 0 && !text[eqIdx - 1].isSpace());
 
 	// 1. Time zones (only when nothing follows '=')
 	if (afterEquals.isEmpty()) {
@@ -1922,7 +1935,7 @@ QString Completion(const QString &text) {
 	}
 
 	// 2. Full segment as expression/currency/unit
-	if (const auto full = EvaluateExpression(segment, afterEquals, russian); !full.isEmpty()) {
+	if (const auto full = EvaluateExpression(segment, afterEquals, russian, compact); !full.isEmpty()) {
 		return full;
 	}
 
@@ -1935,7 +1948,9 @@ QString Completion(const QString &text) {
 			}
 			const auto suffix = segment.mid(i + 1);
 			if (!suffix.isEmpty()) {
-				if (const auto res = EvaluateExpression(suffix, afterEquals, russian); !res.isEmpty()) {
+				const auto suffixCompact = !suffix.contains(' ')
+					&& (eqIdx > 0 && !text[eqIdx - 1].isSpace());
+				if (const auto res = EvaluateExpression(suffix, afterEquals, russian, suffixCompact); !res.isEmpty()) {
 					return res;
 				}
 			}

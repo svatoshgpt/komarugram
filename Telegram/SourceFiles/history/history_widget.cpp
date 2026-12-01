@@ -2600,7 +2600,10 @@ void HistoryWidget::updateRateHint() {
 	cursor.movePosition(QTextCursor::End);
 	const auto rect = edit->cursorRect(cursor);
 	const auto &font = st::historyComposeField.style.font;
-	const auto skip = text.endsWith(' ') ? 0 : font->spacew;
+	const auto eq = text.lastIndexOf('=');
+	const auto needSpace = !text.endsWith(' ')
+		&& (eq > 0 && text[eq - 1].isSpace());
+	const auto skip = needSpace ? font->spacew : 0;
 	const auto x = rect.x() + rect.width() + skip;
 	const auto width = std::max(viewport->width() - x, 0);
 	const auto wasHidden = _rateHintWidget->isHidden();
@@ -2668,7 +2671,10 @@ bool HistoryWidget::acceptRateHint() {
 	auto cursor = _field->textCursor();
 	cursor.movePosition(QTextCursor::End);
 	const auto &text = _field->getLastText();
-	cursor.insertText((text.endsWith(' ') ? QString() : u" "_q) + _rateHint);
+	const auto eq = text.lastIndexOf('=');
+	const auto needSpace = !text.endsWith(' ')
+		&& (eq > 0 && text[eq - 1].isSpace());
+	cursor.insertText((needSpace ? u" "_q : QString()) + _rateHint);
 	_field->setTextCursor(cursor);
 	return true;
 }
