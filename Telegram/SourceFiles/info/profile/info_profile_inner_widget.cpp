@@ -269,15 +269,48 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 			}),
 		QMargins(
 			st::boxRowPadding.left(),
-			0,
+			st::infoProfileSkip / 2,
 			st::boxRowPadding.right(),
-			st::infoProfileSkip / 2));
+			st::infoProfileSkip));
 	button->setCornerRadius(st::roundRadiusLarge * 2);
 	button->setPadding(st::ayuNowPlayingPadding);
 	button->setThemeColors(true);
 	button->setNowPlayingCard(true);
 	button->setPlayIconShown(true);
+	const auto sectionBg = result->lifetime().make_state<std::optional<QColor>>();
+	result->paintRequest() | rpl::on_next([=](QRect clip) {
+		if (*sectionBg && sectionBg->isValid()) {
+			QPainter(result).fillRect(clip, **sectionBg);
+		}
+	}, result->lifetime());
 	const auto applyProfileColors = [=] {
+		if (const auto nft = user->emojiStatusId().collectible;
+			nft && nft->edgeColor.isValid()) {
+			*sectionBg = nft->edgeColor;
+			const auto center = nft->centerColor.isValid()
+				? nft->centerColor
+				: nft->edgeColor;
+			const auto accent = nft->textColor.isValid()
+				? nft->textColor
+				: center;
+			button->setProfileColors(center, nft->edgeColor, accent);
+			result->update();
+			return;
+		}
+		if (const auto profile = user->session().api().peerColors().colorProfileFor(user);
+			profile && !profile->bg.empty()) {
+			*sectionBg = profile->bg.front();
+			const auto accent = !profile->palette.empty()
+				? profile->palette.front()
+				: profile->bg.front();
+			button->setProfileColors(
+				profile->bg.front(),
+				profile->bg.back(),
+				accent);
+			result->update();
+			return;
+		}
+		*sectionBg = std::nullopt;
 		if (const auto collectible = user->colorCollectible()) {
 			const auto dark = (st::windowBg->c.lightness() < 128);
 			const auto &accent = (dark && collectible->darkAccentColor.isValid())
@@ -293,21 +326,12 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 					bgStart.isValid() ? bgStart : accent,
 					bgEnd.isValid() ? bgEnd : (bgStart.isValid() ? bgStart : accent),
 					accent.isValid() ? accent : bgStart);
+				result->update();
 				return;
 			}
 		}
-		if (const auto profile = user->session().api().peerColors().colorProfileFor(user);
-			profile && !profile->bg.empty()) {
-			const auto accent = !profile->palette.empty()
-				? profile->palette.front()
-				: profile->bg.front();
-			button->setProfileColors(
-				profile->bg.front(),
-				profile->bg.back(),
-				accent);
-		} else {
-			button->setProfileColors(std::nullopt, std::nullopt, std::nullopt);
-		}
+		button->setProfileColors(std::nullopt, std::nullopt, std::nullopt);
+		result->update();
 	};
 	applyProfileColors();
 	rpl::merge(
@@ -459,7 +483,15 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 	}
 
 	const auto skip = st::infoProfileSkip;
-	Ui::AddSkip(result.data(), skip);
+	const auto user = _peer->asUser();
+	const auto hasNowPlayingSlot = !_savedMessages
+		&& user
+		&& !user->isBot()
+		&& !_topic
+		&& !_sublist;
+	if (!hasNowPlayingSlot) {
+		Ui::AddSkip(result.data(), skip);
+	}
 	auto blocks = Ui::VerticalBlocks(result.data(), {
 		.skip = skip,
 		.duration = st::infoSlideDuration,
@@ -469,22 +501,27 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 		return result;
 	}
 
-	const auto user = _peer->asUser();
-	if (!_savedMessages
-		&& user
-		&& !user->isBot()
-		&& !_topic
-		&& !_sublist) {
+	if (hasNowPlayingSlot) {
 		auto tracks = (user->isSelf()
 			? SelfTrackValue(user)
 			: OtherTrackValue(user)
 		) | rpl::start_spawning(result->lifetime());
 		auto covers = OfficialCoverValue(rpl::duplicate(tracks));
+		auto topSkip = result->add(
+			object_ptr<Ui::SlideWrap<Ui::FixedHeightWidget>>(
+				result.data(),
+				object_ptr<Ui::FixedHeightWidget>(result.data(), skip)));
+		topSkip->toggleOn(
+			rpl::duplicate(tracks) | rpl::map([](const NowPlayingTrack &t) {
+				return !t.has_value();
+			}),
+			anim::type::instant);
 		blocks.add(NowPlayingSection(
 			result.data(),
 			user,
 			std::move(tracks),
 			std::move(covers)));
+		blocks.addSeparator();
 	}
 
 	if (!_savedMessages) {

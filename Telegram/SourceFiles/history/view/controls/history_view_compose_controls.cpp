@@ -6742,8 +6742,10 @@ void ComposeControls::updateRateHint() {
 	const auto hint = _inlineBot
 		? QString()
 		: KomaruCryptoRates::Completion(text);
+	const auto changed = (_rateHint != hint);
 	_rateHint = hint;
 	if (hint.isEmpty()) {
+		_rateHintAnim.stop();
 		if (_rateHintWidget) {
 			_rateHintWidget->hide();
 		}
@@ -6756,12 +6758,14 @@ void ComposeControls::updateRateHint() {
 		_rateHintWidget->setAttribute(Qt::WA_TransparentForMouseEvents);
 		_rateHintWidget->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(_rateHintWidget);
+			const auto progress = _rateHintAnim.value(1.);
 			p.setFont(_st.field.style.font);
 			auto fg = _st.field.textFg->c;
-			fg.setAlphaF(0.45);
+			fg.setAlphaF(0.45 * progress);
 			p.setPen(fg);
+			const auto dx = int(std::round((1. - progress) * style::ConvertScale(6)));
 			p.drawText(
-				_rateHintWidget->rect(),
+				_rateHintWidget->rect().translated(dx, 0),
 				Qt::AlignLeft | Qt::AlignVCenter,
 				_rateHint);
 		}, _rateHintWidget->lifetime());
@@ -6773,9 +6777,22 @@ void ComposeControls::updateRateHint() {
 	const auto skip = text.endsWith(' ') ? 0 : font->spacew;
 	const auto x = rect.x() + rect.width() + skip;
 	const auto width = std::max(viewport->width() - x, 0);
+	const auto wasHidden = _rateHintWidget->isHidden();
 	_rateHintWidget->setGeometry(QRect(x, rect.y(), width, rect.height()));
 	_rateHintWidget->raise();
 	_rateHintWidget->show();
+	if (changed || wasHidden) {
+		_rateHintAnim.start(
+			[=] {
+				if (_rateHintWidget) {
+					_rateHintWidget->update();
+				}
+			},
+			0.,
+			1.,
+			150,
+			anim::easeOutCubic);
+	}
 	_rateHintWidget->update();
 }
 

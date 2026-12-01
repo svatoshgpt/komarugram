@@ -598,6 +598,7 @@ private:
 	const not_null<Ui::InputField*> _field;
 	QString _rateHint;
 	Ui::RpWidget *_rateHintWidget = nullptr;
+	Ui::Animations::Simple _rateHintAnim;
 	Ui::RpWidget *_colorHint = nullptr;
 	QColor _colorHintColor;
 	std::unique_ptr<Controls::RichDraftPreview> _richDraftPreview;

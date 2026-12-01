@@ -939,6 +939,7 @@ private:
 	bool _inlineLookingUpBot = false;
 	QString _rateHint;
 	Ui::RpWidget *_rateHintWidget = nullptr;
+	Ui::Animations::Simple _rateHintAnim;
 	Ui::RpWidget *_colorHint = nullptr;
 	QColor _colorHintColor;
 	mtpRequestId _inlineBotResolveRequestId = 0;
