@@ -1,6 +1,7 @@
 // This is the source code of KomaruGram for Desktop.
 #include "ayu/features/komaru/color_swatch.h"
 
+#include "ayu/features/komaru/komaru_module.h"
 #include "ui/painter.h"
 #include "styles/style_basic.h"
 
@@ -93,7 +94,7 @@ TextWithEntities AddSwatches(TextWithEntities text) {
 		std::vector<std::pair<int, QString>> &positions;
 	};
 	auto context = Context{ text.text, positions };
-	komaru_color_find(text.text.utf16(), text.text.size(), [](
+	KomaruModule::Api().colorFind(text.text.utf16(), text.text.size(), [](
 			void *context,
 			size_t end,
 			size_t digits) {
@@ -152,7 +153,7 @@ QColor TrailingColor(const QString &text) {
 		size_t digits = 0;
 	};
 	auto found = Found();
-	komaru_color_find(text.utf16(), size, [](
+	KomaruModule::Api().colorFind(text.utf16(), size, [](
 			void *context,
 			size_t end,
 			size_t digits) {

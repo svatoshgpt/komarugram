@@ -5,6 +5,7 @@
 #include "ayu/features/komaru/crypto_rates.h"
 
 #include "ayu/ayu_settings.h"
+#include "ayu/features/komaru/komaru_module.h"
 
 #include <komaru_core.h>
 
@@ -248,7 +249,7 @@ QString Completion(const QString &text) {
 	const auto queryUtf8 = text.toUtf8();
 	const auto defaultCurUtf8 = ResolveDefaultCurrency().toUtf8();
 	char out[256];
-	const auto len = komaru_rate_completion_ex(
+	const auto len = KomaruModule::Api().rateCompletionEx(
 		queryUtf8.constData(),
 		size_t(queryUtf8.size()),
 		defaultCurUtf8.constData(),

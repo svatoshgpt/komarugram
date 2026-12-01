@@ -366,6 +366,16 @@ pub unsafe extern "C" fn komaru_rate_completion_ex(
 }
 
 #[no_mangle]
+pub extern "C" fn komaru_core_abi_version() -> u32 {
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_core_version() -> u32 {
+    1
+}
+
+#[no_mangle]
 pub extern "C" fn komaru_pack_owner_id(id: u64) -> u64 {
     crate::packs::owner_id(id)
 }

@@ -146,6 +146,8 @@ set(ayugram_files
         ayu/features/komaru/save_media.h
         ayu/features/komaru/komaru_badges.cpp
         ayu/features/komaru/komaru_badges.h
+        ayu/features/komaru/komaru_module.cpp
+        ayu/features/komaru/komaru_module.h
         ayu/features/komaru/extera_now_playing.cpp
         ayu/features/komaru/extera_now_playing.h
         ayu/features/komaru/komaru_ws_proxy.cpp

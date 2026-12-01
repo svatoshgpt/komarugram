@@ -205,6 +205,12 @@ size_t komaru_rate_completion_ex(
 	char *out,
 	size_t capacity);
 
+// ABI version of komaru_core dynamic module. Bump only on breaking C-ABI change.
+#define KOMARU_CORE_ABI_VERSION 1u
+
+uint32_t komaru_core_abi_version(void);
+uint32_t komaru_core_version(void);
+
 // The user id inside a sticker or emoji pack id, 0 when unknown.
 uint64_t komaru_pack_owner_id(uint64_t id);
 
