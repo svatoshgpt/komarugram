@@ -311,25 +311,6 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 			return;
 		}
 		*sectionBg = std::nullopt;
-		if (const auto collectible = user->colorCollectible()) {
-			const auto dark = (st::windowBg->c.lightness() < 128);
-			const auto &accent = (dark && collectible->darkAccentColor.isValid())
-				? collectible->darkAccentColor
-				: collectible->accentColor;
-			const auto &strip = (dark && !collectible->darkStrip.empty())
-				? collectible->darkStrip
-				: collectible->strip;
-			const auto bgStart = !strip.empty() ? strip.front() : accent;
-			const auto bgEnd = !strip.empty() ? strip.back() : bgStart;
-			if (bgStart.isValid() || accent.isValid()) {
-				button->setProfileColors(
-					bgStart.isValid() ? bgStart : accent,
-					bgEnd.isValid() ? bgEnd : (bgStart.isValid() ? bgStart : accent),
-					accent.isValid() ? accent : bgStart);
-				result->update();
-				return;
-			}
-		}
 		button->setProfileColors(std::nullopt, std::nullopt, std::nullopt);
 		result->update();
 	};
