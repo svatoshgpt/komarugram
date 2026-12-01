@@ -383,12 +383,44 @@ def get_client(account: Optional[int] = None) -> AccountClient:
     return AccountClient(_account(account))
 
 
-def _none(*args, **kwargs):
-    return None
+def _stub(*args, **kwargs):
+    from komaru_runtime.stubs import Stub
+    return Stub()
 
 
-get_last_fragment = _none
-get_account_instance = _none
+class _DesktopUserConfig:
+    def __init__(self, account: int):
+        self._account = account
+
+    def getClientUserId(self) -> int:
+        manager = context.manager()
+        if manager is None:
+            return 0
+        try:
+            info = manager.accounts.info(self._account)
+            if info and getattr(info, "user_id", 0):
+                return int(info.user_id)
+        except Exception:
+            pass
+        return 0
+
+    def isClientActivated(self) -> bool:
+        return self.getClientUserId() != 0
+
+    def isPremium(self) -> bool:
+        return False
+
+    def __getattr__(self, name):
+        from komaru_runtime.stubs import Stub
+        return Stub()
+
+
+def get_user_config(account: Optional[int] = None, *args, **kwargs):
+    return _DesktopUserConfig(_account(account))
+
+
+get_last_fragment = _stub
+get_account_instance = _stub
 
 
 def get_messages_controller(*args, **kwargs):
@@ -396,8 +428,8 @@ def get_messages_controller(*args, **kwargs):
     return tl_bridge.MessagesController()
 
 
-get_contacts_controller = _none
-get_media_data_controller = _none
+get_contacts_controller = _stub
+get_media_data_controller = _stub
 
 
 def get_connections_manager(*args, **kwargs):
@@ -405,17 +437,16 @@ def get_connections_manager(*args, **kwargs):
     return tl_bridge.ConnectionsManager()
 
 
-get_location_controller = _none
-get_notifications_controller = _none
-get_messages_storage = _none
-get_send_messages_helper = _none
-get_file_loader = _none
-get_secret_chat_helper = _none
-get_download_controller = _none
-get_notifications_settings = _none
-get_notification_center = _none
-get_media_controller = _none
-get_user_config = _none
+get_location_controller = _stub
+get_notifications_controller = _stub
+get_messages_storage = _stub
+get_send_messages_helper = _stub
+get_file_loader = _stub
+get_secret_chat_helper = _stub
+get_download_controller = _stub
+get_notifications_settings = _stub
+get_notification_center = _stub
+get_media_controller = _stub
 
 
 class RequestCallback:

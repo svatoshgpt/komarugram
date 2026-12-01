@@ -90,3 +90,52 @@ class OnLongClickListener(OnClickListener):
             result = self.fn(view)
             return True if result is None else bool(result)
         return False
+
+
+def dp(value) -> int:
+    try:
+        return int(round(float(value)))
+    except Exception:
+        return 0
+
+
+def open_url(url, *args, **kwargs) -> bool:
+    import webbrowser
+    try:
+        return bool(webbrowser.open(str(url)))
+    except Exception:
+        return False
+
+
+def get_last_fragment(*args, **kwargs):
+    from komaru_runtime.stubs import Stub
+    return Stub()
+
+
+def get_current_activity(*args, **kwargs):
+    from komaru_runtime.stubs import Stub
+    return Stub()
+
+
+class _AndroidUtilities:
+    dp = staticmethod(dp)
+    copyToClipboard = staticmethod(copy_to_clipboard)
+    runOnUIThread = staticmethod(run_on_ui_thread)
+
+    def __getattr__(self, name):
+        from komaru_runtime.stubs import Stub
+        return Stub()
+
+
+class _LocaleController:
+    @staticmethod
+    def getString(key, *args, **kwargs):
+        return str(key)
+
+    def __getattr__(self, name):
+        from komaru_runtime.stubs import Stub
+        return Stub()
+
+
+AndroidUtilities = _AndroidUtilities()
+LocaleController = _LocaleController()

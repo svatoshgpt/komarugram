@@ -15,6 +15,7 @@ class BulletinHelper:
 
     show_info = staticmethod(_toast)
     show_error = staticmethod(_toast)
+    show_warning = staticmethod(_toast)
     show_success = staticmethod(_toast)
     show_simple = staticmethod(_toast)
 
@@ -35,6 +36,8 @@ class BulletinHelper:
     @staticmethod
     def show_copied_to_clipboard(message=None, fragment=None):
         _toast(message if message is not None else "Copied")
+
+    show_copied = show_copied_to_clipboard
 
     @staticmethod
     def show_link_copied(is_private_link_info=False, fragment=None):
