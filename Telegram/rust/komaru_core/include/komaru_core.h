@@ -194,6 +194,17 @@ size_t komaru_rate_completion(
 	char *out,
 	size_t capacity);
 
+size_t komaru_rate_completion_ex(
+	const char *query,
+	size_t size,
+	const char *defaultCurrency,
+	size_t defaultCurrencySize,
+	uint8_t imperial,
+	KomaruRateLookup lookup,
+	void *context,
+	char *out,
+	size_t capacity);
+
 // The user id inside a sticker or emoji pack id, 0 when unknown.
 uint64_t komaru_pack_owner_id(uint64_t id);
 

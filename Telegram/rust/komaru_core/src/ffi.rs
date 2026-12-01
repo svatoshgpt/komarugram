@@ -334,6 +334,37 @@ pub unsafe extern "C" fn komaru_rate_completion(
     }
 }
 
+/// # Safety
+/// `query` must point to `size` bytes of UTF-8, `default_currency` to
+/// `default_currency_size` bytes of UTF-8, `out` to `capacity` writable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn komaru_rate_completion_ex(
+    query: *const u8,
+    size: usize,
+    default_currency: *const u8,
+    default_currency_size: usize,
+    imperial: u8,
+    lookup: RateLookup,
+    context: *mut c_void,
+    out: *mut u8,
+    capacity: usize,
+) -> usize {
+    let query = String::from_utf8_lossy(text(query, size)).into_owned();
+    let default_cur = String::from_utf8_lossy(text(default_currency, default_currency_size)).into_owned();
+    let result = guard(None, || {
+        crate::rates::completion_ex(&query, &default_cur, imperial != 0, |src, dst| {
+            lookup(context, src.as_ptr(), src.len(), dst.as_ptr(), dst.len())
+        })
+    });
+    match result {
+        Some(result) if !out.is_null() && result.len() <= capacity => {
+            std::ptr::copy_nonoverlapping(result.as_ptr(), out, result.len());
+            result.len()
+        }
+        _ => 0,
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn komaru_pack_owner_id(id: u64) -> u64 {
     crate::packs::owner_id(id)
