@@ -337,7 +337,15 @@ bool FFMpegReaderImplementation::start(Mode mode, crl::time &positionMs) {
 		_hasAudioStream = (audioStreamId >= 0);
 	}
 
-	if (_mode != Mode::Inspecting && AyuSettings::getInstance().gpuGifDecode()) {
+	const auto *codecpar = _fmtContext->streams[_streamId]->codecpar;
+	const auto pixelArea = int64(codecpar->width) * int64(codecpar->height);
+	const auto isLargeNonAlpha = (pixelArea >= 480LL * 360LL)
+		&& (codecpar->format != AV_PIX_FMT_YUVA420P)
+		&& (codecpar->format != AV_PIX_FMT_RGBA)
+		&& (codecpar->format != AV_PIX_FMT_BGRA);
+	if (_mode != Mode::Inspecting
+		&& isLargeNonAlpha
+		&& AyuSettings::getInstance().gpuGifDecode()) {
 		if (auto hw = FFmpeg::MakeCodecPointer({
 			.stream = _fmtContext->streams[_streamId],
 			.hwAllowed = true,

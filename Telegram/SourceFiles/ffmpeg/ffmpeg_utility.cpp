@@ -20,6 +20,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <map>
+#include <mutex>
 #include <new>
 
 #if !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API && defined QT_STATIC
@@ -230,15 +232,30 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 [[nodiscard]] bool InitHw(AVCodecContext *context, AVHWDeviceType type) {
 	AVCodecContext *parent = static_cast<AVCodecContext*>(context->opaque);
 
+	static auto sharedMutex = std::mutex();
+	static auto sharedDevices = std::map<AVHWDeviceType, AVBufferRef*>();
 	auto hwDeviceContext = (AVBufferRef*)nullptr;
-	AvErrorWrap error = av_hwdevice_ctx_create(
-		&hwDeviceContext,
-		type,
-		nullptr,
-		nullptr,
-		0);
-	if (error || !hwDeviceContext) {
-		LogError(u"av_hwdevice_ctx_create"_q, error);
+	{
+		auto lock = std::lock_guard<std::mutex>(sharedMutex);
+		if (const auto it = sharedDevices.find(type); it != end(sharedDevices) && it->second) {
+			hwDeviceContext = av_buffer_ref(it->second);
+		} else {
+			auto created = (AVBufferRef*)nullptr;
+			AvErrorWrap error = av_hwdevice_ctx_create(
+				&created,
+				type,
+				nullptr,
+				nullptr,
+				0);
+			if (error || !created) {
+				LogError(u"av_hwdevice_ctx_create"_q, error);
+				return false;
+			}
+			sharedDevices[type] = created;
+			hwDeviceContext = av_buffer_ref(created);
+		}
+	}
+	if (!hwDeviceContext) {
 		return false;
 	}
 	DEBUG_LOG(("Video Info: "
@@ -249,8 +266,7 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 	if (parent->hw_device_ctx) {
 		av_buffer_unref(&parent->hw_device_ctx);
 	}
-	parent->hw_device_ctx = av_buffer_ref(hwDeviceContext);
-	av_buffer_unref(&hwDeviceContext);
+	parent->hw_device_ctx = hwDeviceContext;
 
 	context->hw_device_ctx = parent->hw_device_ctx;
 	return true;

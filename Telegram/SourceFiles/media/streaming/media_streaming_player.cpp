@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/streaming/media_streaming_player.h"
 
+#include "ayu/ayu_settings.h"
+
 #include "media/streaming/media_streaming_file.h"
 #include "media/streaming/media_streaming_loader.h"
 #include "media/streaming/media_streaming_audio_track.h"
@@ -556,7 +558,7 @@ void Player::play(const PlaybackOptions &options) {
 		.position = _options.position,
 		.durationOverride = options.durationOverride,
 		.seekable = _options.seekable,
-		.hwAllow = _options.hwAllowed,
+		.hwAllow = _options.hwAllowed || AyuSettings::getInstance().gpuGifDecode(),
 	});
 }
 
