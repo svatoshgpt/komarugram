@@ -344,8 +344,8 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 				track->artist),
 			.title = track->title,
 			.performer = track->artist,
-			.mediaView = std::move(mediaView),
 			.msgId = msgId,
+			.mediaView = std::move(mediaView),
 		});
 		button->setMeta(track->album, track->platform);
 	}, button->lifetime());
