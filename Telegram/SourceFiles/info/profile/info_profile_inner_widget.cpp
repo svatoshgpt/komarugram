@@ -266,9 +266,10 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 	button->setPlayIconShown(true);
 	const auto sectionBg = result->lifetime().make_state<std::optional<QColor>>();
 	result->paintRequest() | rpl::on_next([=](QRect clip) {
-		if (*sectionBg && (*sectionBg)->isValid()) {
-			QPainter(result).fillRect(clip, **sectionBg);
-		}
+		const auto bg = (*sectionBg && (*sectionBg)->isValid())
+			? **sectionBg
+			: st::boxDividerBg->c;
+		QPainter(result).fillRect(clip, bg);
 	}, result->lifetime());
 	const auto applyProfileColors = [=] {
 		if (const auto nft = user->emojiStatusId().collectible;
@@ -280,20 +281,21 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 			const auto accent = nft->textColor.isValid()
 				? nft->textColor
 				: center;
-			button->setProfileColors(center, nft->edgeColor, accent);
+			button->setProfileColors(nft->edgeColor, center, accent);
 			result->update();
 			return;
 		}
 		if (const auto profile = user->session().api().peerColors().colorProfileFor(user);
 			profile && !profile->bg.empty()) {
-			*sectionBg = profile->bg.front();
+			const auto edge = profile->bg.front();
+			const auto center = (profile->bg.size() > 1)
+				? profile->bg[1]
+				: edge;
+			*sectionBg = edge;
 			const auto accent = !profile->palette.empty()
 				? profile->palette.front()
-				: profile->bg.front();
-			button->setProfileColors(
-				profile->bg.front(),
-				profile->bg.back(),
-				accent);
+				: center;
+			button->setProfileColors(edge, center, accent);
 			result->update();
 			return;
 		}
@@ -306,7 +308,9 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 		style::PaletteChanged(),
 		user->session().changes().peerUpdates(
 			user,
-			Data::PeerUpdate::Flag::Color | Data::PeerUpdate::Flag::EmojiStatus
+			Data::PeerUpdate::Flag::Color
+				| Data::PeerUpdate::Flag::EmojiStatus
+				| Data::PeerUpdate::Flag::FullInfo
 		) | rpl::to_empty
 	) | rpl::on_next([=] {
 		applyProfileColors();
@@ -318,6 +322,20 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 		return track.has_value();
 	}) | rpl::on_next([=](const NowPlayingTrack &track, QImage cover) {
 		*url = track->url;
+		std::shared_ptr<Data::DocumentMedia> mediaView;
+		FullMsgId msgId;
+		if (track->platform == u"TELEGRAM"_q) {
+			const auto &list = user->owner().savedMusic().list(user->id);
+			if (!list.empty()) {
+				const auto item = list.front();
+				if (const auto media = item->media()) {
+					if (const auto doc = media->document()) {
+						mediaView = doc->createMediaView();
+						msgId = item->fullId();
+					}
+				}
+			}
+		}
 		button->setExternalCover(std::move(cover));
 		button->updateData({
 			.name = Ui::Text::FormatSongName(
@@ -326,6 +344,8 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 				track->artist),
 			.title = track->title,
 			.performer = track->artist,
+			.mediaView = std::move(mediaView),
+			.msgId = msgId,
 		});
 		button->setMeta(track->album, track->platform);
 	}, button->lifetime());

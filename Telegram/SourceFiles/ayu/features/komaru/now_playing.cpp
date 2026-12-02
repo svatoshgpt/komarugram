@@ -535,7 +535,7 @@ bool Manager::isQuitPrevent() {
 		}
 	}
 	save();
-	return (_quitRequests > 0);
+	return false;
 }
 
 void Manager::loadCover(const QString &url, Fn<void(QByteArray)> done) {

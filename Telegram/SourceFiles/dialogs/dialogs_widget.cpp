@@ -4706,13 +4706,7 @@ void Widget::updateTopBarActionsVisibility(anim::type animated) {
 		|| (hasStories
 			&& _scroll->position().overscroll
 				< -st::dialogsFilterSkip);
-	const auto storyHiddenInstant = hiddenInstant
-		|| !_stories
-		|| hasStories
-		|| !session().data().stories().sourcesKnown(
-			Data::StorySourcesList::NotHidden)
-		|| !Media::Stories::CanPostStory(session().user())
-		|| Stories::AddStoryButtonHidden();
+	const auto storyHiddenInstant = true;
 	const auto lockWaitsForSuggestions = storyHiddenInstant
 		&& !hasStories
 		&& !_widthAnimationCache.isNull();

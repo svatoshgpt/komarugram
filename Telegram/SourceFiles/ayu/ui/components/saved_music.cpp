@@ -447,23 +447,22 @@ void AyuMusicButton::setExternalCover(QImage image) {
 }
 
 void AyuMusicButton::downloadAndMakeCover(FullMsgId msgId) {
-	if (_mediaView && _mediaView->owner()->isSongWithCover() && !_mediaView->thumbnail()) {
-		const auto settings = &_mediaView->owner()->session().settings().autoDownload();
-		// Data::AutoDownload::Type::Music always returns false
-		if (settings->shouldDownload(Data::AutoDownload::Source::User,
-									 Data::AutoDownload::Type::File,
-									 _mediaView->owner()->size)) {
-			_mediaView->thumbnailWanted(Data::FileOrigin(msgId));
-			_mediaView->owner()->owner().session().downloaderTaskFinished(
-			) | rpl::take_while([=]
-			{
-				if (_mediaView->thumbnail()) {
-					makeCover();
-				}
-				return !_mediaView->thumbnail();
-			}) | rpl::start(lifetime());
-			return;
-		}
+	if (_mediaView
+		&& (_mediaView->owner()->isSongWithCover()
+			|| _mediaView->owner()->hasThumbnail())
+		&& !_mediaView->thumbnail()) {
+		_mediaView->thumbnailWanted(Data::FileOrigin(msgId));
+		_mediaView->owner()->owner().session().downloaderTaskFinished(
+		) | rpl::take_while([=, mediaView = _mediaView] {
+			if (mediaView != _mediaView) {
+				return false;
+			}
+			if (mediaView->thumbnail()) {
+				makeCover();
+				return false;
+			}
+			return true;
+		}) | rpl::start(lifetime());
 	}
 
 	makeCover();
@@ -485,7 +484,7 @@ void AyuMusicButton::makeCover() {
 
 			auto cover = GetCurrentCover(mediaView, QSize(size, size));
 
-			if (external && !external->isNull()) {
+			if (cover.noCover && external && !external->isNull()) {
 				const auto img = Image(QImage(*external));
 				const auto args = Images::PrepareArgs{
 					.options = Images::Option::RoundLarge,
@@ -593,37 +592,38 @@ void AyuMusicButton::paintEvent(QPaintEvent *e) {
 		&& !_themeColors
 		&& (_nowPlayingCard || settings.adaptiveCoverColor());
 	if (!adaptive) {
-		// Material 3 surface container adapting to user's profile color or current theme.
+		// Match profile header surface and action buttons cleanly (with or without profile color).
 		if (_nowPlayingCard && !_overrideBg) {
-			const auto base = st::windowBgOver->c;
 			const auto isDark = (st::windowBg->c.lightness() < 128);
 			if (_profileBg && _profileBg->isValid()) {
-				const auto startColor = anim::color(
-					base,
-					*_profileBg,
-					isDark ? 0.56 : 0.34);
-				const auto endColor = anim::color(
-					base,
-					(_profileBgEnd && _profileBgEnd->isValid())
-						? *_profileBgEnd
-						: *_profileBg,
-					isDark ? 0.34 : 0.18);
+				const auto edge = *_profileBg;
+				const auto center = (_profileBgEnd && _profileBgEnd->isValid())
+					? *_profileBgEnd
+					: edge;
+				const auto isLightCard = (edge.lightness() >= 170);
+				const auto blendTarget = isLightCard ? Qt::white : Qt::black;
+				const auto startColor = Ui::BlendColors(
+					center,
+					blendTarget,
+					isLightCard ? 0.35 : 0.22);
+				const auto endColor = Ui::BlendColors(
+					edge,
+					blendTarget,
+					isLightCard ? 0.25 : 0.28);
 				const auto patternColor = (_profileAccent && _profileAccent->isValid())
 					? *_profileAccent
-					: *_profileBg;
+					: (isLightCard ? QColor(Qt::black) : QColor(Qt::white));
 				QRadialGradient gradient(QPointF(width(), height() / 2.0), width() * 1.45);
 				gradient.setColorAt(0, startColor);
 				gradient.setColorAt(1, endColor);
 				p.fillRect(rect(), gradient);
-				DrawNowPlayingPattern(p, rect(), patternColor, isDark ? 0.72 : 0.52);
+				DrawNowPlayingPattern(p, rect(), patternColor, isDark ? 0.55 : 0.38);
 			} else {
-				const auto accent = st::windowBgActive->c;
-				const auto tint = anim::color(base, accent, isDark ? 0.16 : 0.10);
-				QRadialGradient gradient(QPointF(width(), height() / 2.0), width() * 1.4);
-				gradient.setColorAt(0, tint);
-				gradient.setColorAt(1, base);
-				p.fillRect(rect(), gradient);
-				DrawNowPlayingPattern(p, rect(), accent, isDark ? 0.65 : 0.45);
+				const auto cardBg = isDark
+					? Ui::BlendColors(st::boxDividerBg->c, Qt::black, 0.28)
+					: st::windowBg->c;
+				p.fillRect(rect(), cardBg);
+				DrawNowPlayingPattern(p, rect(), st::windowSubTextFg->c, isDark ? 0.32 : 0.22);
 			}
 		} else {
 			p.fillRect(e->rect(), _overrideBg ? cover.bg : st::windowBgOver->c);

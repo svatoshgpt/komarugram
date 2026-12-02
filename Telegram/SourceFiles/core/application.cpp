@@ -125,7 +125,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Core {
 namespace {
 
-constexpr auto kQuitPreventTimeoutMs = crl::time(1500);
+constexpr auto kQuitPreventTimeoutMs = crl::time(350);
 constexpr auto kAutoLockTimeoutLateMs = crl::time(3000);
 constexpr auto kClearEmojiImageSourceTimeout = 10 * crl::time(1000);
 
