@@ -592,38 +592,30 @@ void AyuMusicButton::paintEvent(QPaintEvent *e) {
 		&& !_themeColors
 		&& (_nowPlayingCard || settings.adaptiveCoverColor());
 	if (!adaptive) {
-		// Match profile header surface and action buttons cleanly (with or without profile color).
+		// Match profile top bar action buttons cleanly (pixel-matched solid surface, no muddy gradient).
 		if (_nowPlayingCard && !_overrideBg) {
 			const auto isDark = (st::windowBg->c.lightness() < 128);
 			if (_profileBg && _profileBg->isValid()) {
 				const auto edge = *_profileBg;
-				const auto center = (_profileBgEnd && _profileBgEnd->isValid())
-					? *_profileBgEnd
-					: edge;
-				const auto isLightCard = (edge.lightness() >= 170);
-				const auto blendTarget = isLightCard ? Qt::white : Qt::black;
-				const auto startColor = Ui::BlendColors(
-					center,
-					blendTarget,
-					isLightCard ? 0.35 : 0.22);
-				const auto endColor = Ui::BlendColors(
+				const auto isLightCard = (edge.lightness() >= 180);
+				const auto cardBg = Ui::BlendColors(
 					edge,
-					blendTarget,
-					isLightCard ? 0.25 : 0.28);
-				const auto patternColor = (_profileAccent && _profileAccent->isValid())
-					? *_profileAccent
-					: (isLightCard ? QColor(Qt::black) : QColor(Qt::white));
-				QRadialGradient gradient(QPointF(width(), height() / 2.0), width() * 1.45);
-				gradient.setColorAt(0, startColor);
-				gradient.setColorAt(1, endColor);
-				p.fillRect(rect(), gradient);
-				DrawNowPlayingPattern(p, rect(), patternColor, isDark ? 0.55 : 0.38);
+					Qt::black,
+					st::infoProfileTopBarActionButtonBgOpacity);
+				const auto patternColor = isLightCard
+					? QColor(Qt::black)
+					: QColor(Qt::white);
+				p.fillRect(rect(), cardBg);
+				DrawNowPlayingPattern(p, rect(), patternColor, isLightCard ? 0.30 : 0.42);
 			} else {
 				const auto cardBg = isDark
-					? Ui::BlendColors(st::boxDividerBg->c, Qt::black, 0.28)
+					? Ui::BlendColors(
+						st::boxDividerBg->c,
+						Qt::black,
+						st::infoProfileTopBarActionButtonBgOpacity)
 					: st::windowBg->c;
 				p.fillRect(rect(), cardBg);
-				DrawNowPlayingPattern(p, rect(), st::windowSubTextFg->c, isDark ? 0.32 : 0.22);
+				DrawNowPlayingPattern(p, rect(), st::windowSubTextFg->c, isDark ? 0.28 : 0.20);
 			}
 		} else {
 			p.fillRect(e->rect(), _overrideBg ? cover.bg : st::windowBgOver->c);
@@ -662,23 +654,23 @@ void AyuMusicButton::paintEvent(QPaintEvent *e) {
 	if (_playIcon) {
 		const auto btnSize = _nowPlayingCard ? metrics.btnSize : size;
 		// Material 3 tonal / accent circular play button.
-		const auto hasProfileAccent = !adaptive
+		const auto hasProfileBg = !adaptive
 			&& _nowPlayingCard
 			&& !_overrideBg
-			&& _profileAccent
-			&& _profileAccent->isValid();
+			&& _profileBg
+			&& _profileBg->isValid();
 		const auto fg = adaptive
 			? QColor(Qt::white)
-			: hasProfileAccent
-			? *_profileAccent
+			: hasProfileBg
+			? (_profileBg->lightness() >= 180 ? QColor(Qt::black) : QColor(Qt::white))
 			: _overrideBg
 			? st::groupCallMembersFg->c
-			: st::windowBgActive->c;
+			: st::windowActiveTextFg->c;
 		auto bg = (adaptive && _nowPlayingCard && cover.accent.isValid())
 			? cover.accent
 			: fg;
 		if (!(adaptive && _nowPlayingCard && cover.accent.isValid())) {
-			bg.setAlphaF(adaptive ? 0.22 : 0.16);
+			bg.setAlphaF(adaptive ? 0.22 : (hasProfileBg ? 0.14 : 0.14));
 		}
 		const auto rightInset = _nowPlayingCard ? metrics.padX : padding.left();
 		const auto circle = QRectF(

@@ -259,7 +259,7 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 			st::infoProfileSkip / 2,
 			st::boxRowPadding.right(),
 			st::infoProfileSkip));
-	button->setCornerRadius(st::roundRadiusLarge * 2);
+	button->setCornerRadius(st::roundRadiusLarge);
 	button->setPadding(st::ayuNowPlayingPadding);
 	button->setThemeColors(true);
 	button->setNowPlayingCard(true);
