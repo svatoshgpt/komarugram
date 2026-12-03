@@ -47,6 +47,7 @@ public:
 		std::optional<QColor> accent);
 	void setMeta(const QString &album, const QString &platform);
 	void setExternalCover(QImage image);
+	void setPlayClickedCallback(Fn<void()> callback);
 
 	rpl::producer<> onReady() const {
 		return _onReady.events();
@@ -57,7 +58,9 @@ private:
 	void makeCover();
 
 	void paintEvent(QPaintEvent *e) override;
+	void mousePressEvent(QMouseEvent *e) override;
 	int resizeGetHeight(int newWidth) override;
+	[[nodiscard]] QRectF playButtonRect() const;
 
 	std::unique_ptr<Ui::FlatLabel> _performer;
 	std::unique_ptr<Ui::FlatLabel> _title;
@@ -80,6 +83,8 @@ private:
 	bool _playIcon = false;
 	bool _themeColors = false;
 	bool _nowPlayingCard = false;
+	Fn<void()> _playHandler;
+	QPoint _lastPressPos;
 
 };
 

@@ -27,6 +27,7 @@
 #include "window/themes/window_theme.h"
 
 #include <QSvgRenderer>
+#include <QtGui/QMouseEvent>
 #include <QtGui/QPainterPath>
 #include <algorithm>
 
@@ -349,7 +350,17 @@ AyuMusicButton::AyuMusicButton(
 
 	downloadAndMakeCover(data.msgId);
 
-	setClickedCallback(std::move(handler));
+	setClickedCallback([this, cardHandler = std::move(handler)] {
+		if (_playIcon
+			&& _playHandler
+			&& playButtonRect().adjusted(-6., -6., 6., 6.).contains(_lastPressPos)) {
+			_playHandler();
+			return;
+		}
+		if (cardHandler) {
+			cardHandler();
+		}
+	});
 }
 
 AyuMusicButton::~AyuMusicButton() = default;
@@ -444,6 +455,34 @@ void AyuMusicButton::setMeta(const QString &album, const QString &platform) {
 
 void AyuMusicButton::setExternalCover(QImage image) {
 	_externalCover = std::move(image);
+}
+
+void AyuMusicButton::setPlayClickedCallback(Fn<void()> callback) {
+	_playHandler = std::move(callback);
+}
+
+void AyuMusicButton::mousePressEvent(QMouseEvent *e) {
+	_lastPressPos = e->pos();
+	RippleButton::mousePressEvent(e);
+}
+
+QRectF AyuMusicButton::playButtonRect() const {
+	const auto padding = _padding.value_or(st::infoMusicButtonPadding);
+	const auto &font = st::infoMusicButtonTitle.style.font;
+	const auto skip = st::normalFont->spacew / 2;
+	const auto metrics = _nowPlayingCard
+		? ComputeNowPlayingMetrics(width(), _radius)
+		: NowPlayingMetrics{};
+	const auto size = _nowPlayingCard
+		? metrics.coverSize
+		: (font->height + skip + font->height);
+	const auto btnSize = _nowPlayingCard ? metrics.btnSize : size;
+	const auto rightInset = _nowPlayingCard ? metrics.padX : padding.left();
+	return QRectF(
+		width() - rightInset - btnSize,
+		(height() - btnSize) / 2.,
+		btnSize,
+		btnSize);
 }
 
 void AyuMusicButton::downloadAndMakeCover(FullMsgId msgId) {

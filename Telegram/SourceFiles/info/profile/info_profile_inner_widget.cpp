@@ -264,6 +264,40 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 	button->setThemeColors(true);
 	button->setNowPlayingCard(true);
 	button->setPlayIconShown(true);
+	button->setPlayClickedCallback([=] {
+		const auto current = track->current();
+		const auto &list = user->owner().savedMusic().list(user->id);
+		HistoryItem *matched = nullptr;
+		if (current && !list.empty()) {
+			const auto wantedTitle = current->title.trimmed().toLower();
+			for (const auto &item : list) {
+				const auto media = item->media();
+				const auto doc = media ? media->document() : nullptr;
+				const auto song = doc ? doc->song() : nullptr;
+				if (song && song->title.trimmed().toLower() == wantedTitle) {
+					matched = item;
+					break;
+				}
+			}
+			if (!matched && current->platform == u"TELEGRAM"_q) {
+				matched = list.front();
+			}
+		}
+		if (matched) {
+			if (const auto media = matched->media()) {
+				if (const auto doc = media->document()) {
+					::Media::Player::instance()->play({
+						doc,
+						matched->fullId(),
+					});
+					return;
+				}
+			}
+		}
+		if (!url->isEmpty()) {
+			UrlClickHandler::Open(*url);
+		}
+	});
 	const auto sectionBg = result->lifetime().make_state<std::optional<QColor>>();
 	result->paintRequest() | rpl::on_next([=](QRect clip) {
 		const auto bg = (*sectionBg && (*sectionBg)->isValid())
@@ -445,7 +479,6 @@ void AddNowPlayingBlock(
 		user,
 		std::move(tracks),
 		std::move(covers)));
-	blocks.addSeparator();
 }
 
 InnerWidget::InnerWidget(
