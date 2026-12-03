@@ -372,10 +372,30 @@ pub extern "C" fn komaru_core_abi_version() -> u32 {
 
 #[no_mangle]
 pub extern "C" fn komaru_core_version() -> u32 {
-    1
+    2
 }
 
 #[no_mangle]
 pub extern "C" fn komaru_pack_owner_id(id: u64) -> u64 {
     crate::packs::owner_id(id)
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_hw_budget_acquire(key: usize, width: u32, height: u32) -> u8 {
+    guard(0, || u8::from(crate::media_budget::acquire(key, width, height)))
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_hw_budget_release(key: usize) {
+    guard((), || crate::media_budget::release(key))
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_hw_budget_used_bytes() -> u64 {
+    guard(0, crate::media_budget::used_bytes)
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_hw_budget_active_count() -> u32 {
+    guard(0, crate::media_budget::active_count)
 }

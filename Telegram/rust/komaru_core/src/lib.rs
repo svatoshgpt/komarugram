@@ -8,6 +8,7 @@ mod db;
 mod filter;
 mod ffi;
 mod log;
+mod media_budget;
 mod metadata;
 mod packs;
 mod rates;

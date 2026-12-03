@@ -62,6 +62,8 @@ void FillStaticFallback(ApiTable &api) {
 	api.rateCompletionEx = &::komaru_rate_completion_ex;
 	api.colorFind = &::komaru_color_find;
 	api.packOwnerId = &::komaru_pack_owner_id;
+	api.hwBudgetAcquire = &::komaru_hw_budget_acquire;
+	api.hwBudgetRelease = &::komaru_hw_budget_release;
 }
 
 void ApplyPendingSwap(const QString &dir) {
@@ -128,6 +130,10 @@ bool TryLoadDynamic(ModuleState &st, const QString &path) {
 		lib->resolve("komaru_color_find"));
 	const auto packFn = reinterpret_cast<decltype(ApiTable::packOwnerId)>(
 		lib->resolve("komaru_pack_owner_id"));
+	const auto hwAcquireFn = reinterpret_cast<decltype(ApiTable::hwBudgetAcquire)>(
+		lib->resolve("komaru_hw_budget_acquire"));
+	const auto hwReleaseFn = reinterpret_cast<decltype(ApiTable::hwBudgetRelease)>(
+		lib->resolve("komaru_hw_budget_release"));
 	if (!rateFn || !colorFn || !packFn) {
 		LOG(("KomaruModule: %1 missing required symbols, using built-in.").arg(path));
 		lib->unload();
@@ -138,6 +144,8 @@ bool TryLoadDynamic(ModuleState &st, const QString &path) {
 	st.api.rateCompletionEx = rateFn;
 	st.api.colorFind = colorFn;
 	st.api.packOwnerId = packFn;
+	st.api.hwBudgetAcquire = hwAcquireFn ? hwAcquireFn : &::komaru_hw_budget_acquire;
+	st.api.hwBudgetRelease = hwReleaseFn ? hwReleaseFn : &::komaru_hw_budget_release;
 	st.lib = std::move(lib);
 	LOG(("KomaruModule: loaded dynamic %1 v%2 (ABI %3).")
 		.arg(path)

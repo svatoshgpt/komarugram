@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ffmpeg/ffmpeg_utility.h"
 
+#include "ayu/features/komaru/komaru_module.h"
+
 #include "base/algorithm.h"
 #include "base/options.h"
 #include "logs.h"
@@ -232,30 +234,26 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 [[nodiscard]] bool InitHw(AVCodecContext *context, AVHWDeviceType type) {
 	AVCodecContext *parent = static_cast<AVCodecContext*>(context->opaque);
 
-	static auto sharedMutex = std::mutex();
-	static auto sharedDevices = std::map<AVHWDeviceType, AVBufferRef*>();
-	auto hwDeviceContext = (AVBufferRef*)nullptr;
-	{
-		auto lock = std::lock_guard<std::mutex>(sharedMutex);
-		if (const auto it = sharedDevices.find(type); it != end(sharedDevices) && it->second) {
-			hwDeviceContext = av_buffer_ref(it->second);
-		} else {
-			auto created = (AVBufferRef*)nullptr;
-			AvErrorWrap error = av_hwdevice_ctx_create(
-				&created,
-				type,
-				nullptr,
-				nullptr,
-				0);
-			if (error || !created) {
-				LogError(u"av_hwdevice_ctx_create"_q, error);
-				return false;
-			}
-			sharedDevices[type] = created;
-			hwDeviceContext = av_buffer_ref(created);
-		}
+	const auto width = std::max(context->width, parent ? parent->width : 0);
+	const auto height = std::max(context->height, parent ? parent->height : 0);
+	const auto key = reinterpret_cast<size_t>(parent ? parent : context);
+	if (!KomaruModule::Api().hwBudgetAcquire(
+			key,
+			uint32_t(std::max(width, 0)),
+			uint32_t(std::max(height, 0)))) {
+		return false;
 	}
-	if (!hwDeviceContext) {
+
+	auto hwDeviceContext = (AVBufferRef*)nullptr;
+	AvErrorWrap error = av_hwdevice_ctx_create(
+		&hwDeviceContext,
+		type,
+		nullptr,
+		nullptr,
+		0);
+	if (error || !hwDeviceContext) {
+		KomaruModule::Api().hwBudgetRelease(key);
+		LogError(u"av_hwdevice_ctx_create"_q, error);
 		return false;
 	}
 	DEBUG_LOG(("Video Info: "
@@ -266,7 +264,8 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 	if (parent->hw_device_ctx) {
 		av_buffer_unref(&parent->hw_device_ctx);
 	}
-	parent->hw_device_ctx = hwDeviceContext;
+	parent->hw_device_ctx = av_buffer_ref(hwDeviceContext);
+	av_buffer_unref(&hwDeviceContext);
 
 	context->hw_device_ctx = parent->hw_device_ctx;
 	return true;
@@ -573,6 +572,7 @@ CodecPointer MakeCodecPointer(CodecDescriptor descriptor) {
 
 void CodecDeleter::operator()(AVCodecContext *value) {
 	if (value) {
+		KomaruModule::Api().hwBudgetRelease(reinterpret_cast<size_t>(value));
 		avcodec_free_context(&value);
 	}
 }

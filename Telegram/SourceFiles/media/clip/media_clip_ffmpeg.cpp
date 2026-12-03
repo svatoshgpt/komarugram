@@ -343,8 +343,11 @@ bool FFMpegReaderImplementation::start(Mode mode, crl::time &positionMs) {
 	const auto hasAlphaFormat = (codecpar->format == AV_PIX_FMT_YUVA420P)
 		|| (codecpar->format == AV_PIX_FMT_RGBA)
 		|| (codecpar->format == AV_PIX_FMT_BGRA);
+	const auto largeEnoughForHw = (int64(codecpar->width) * codecpar->height)
+		>= (480 * 360);
 	if (_mode != Mode::Inspecting
 		&& !hasAlphaFormat
+		&& largeEnoughForHw
 		&& AyuSettings::getInstance().gpuGifDecode()) {
 		if (auto hw = FFmpeg::MakeCodecPointer({
 			.stream = _fmtContext->streams[_streamId],

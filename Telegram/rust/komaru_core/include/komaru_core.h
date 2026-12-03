@@ -214,6 +214,12 @@ uint32_t komaru_core_version(void);
 // The user id inside a sticker or emoji pack id, 0 when unknown.
 uint64_t komaru_pack_owner_id(uint64_t id);
 
+// Hard RAM & concurrency budget for FFmpeg hardware decoders.
+uint8_t komaru_hw_budget_acquire(size_t key, uint32_t width, uint32_t height);
+void komaru_hw_budget_release(size_t key);
+uint64_t komaru_hw_budget_used_bytes(void);
+uint32_t komaru_hw_budget_active_count(void);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

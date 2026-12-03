@@ -31,6 +31,9 @@ struct ApiTable {
 		void *context) = nullptr;
 
 	uint64_t (*packOwnerId)(uint64_t id) = nullptr;
+
+	uint8_t (*hwBudgetAcquire)(size_t key, uint32_t width, uint32_t height) = nullptr;
+	void (*hwBudgetRelease)(size_t key) = nullptr;
 };
 
 [[nodiscard]] const ApiTable &Api();
