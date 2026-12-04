@@ -30,6 +30,7 @@ set(style_files
     ui/effects/premium.style
     ui/effects/premium_limits.style
     ui/color_indices.style
+    ui/controls/audio_disc_button.style
     ui/controls/ttl_media.style
     ui/controls/userpic_button.style
     boxes/boxes.style
@@ -52,6 +53,7 @@ set(style_files
     ui/boxes/country_select_box.style
     ui/controls/labeled_emoji_tabs.style
     ui/widgets/color_editor.style
+    ui/widgets/peer_picker_cell.style
     ui/widgets/marquee_label.style
     ui/widgets/passcode_strength_meter.style
     window/window_lock_widgets.style
@@ -194,6 +196,8 @@ PRIVATE
     dialogs/ui/dialogs_quick_action.h
     dialogs/ui/dialogs_stories_list.cpp
     dialogs/ui/dialogs_stories_list.h
+    dialogs/ui/dialogs_story_upload_cancel.cpp
+    dialogs/ui/dialogs_story_upload_cancel.h
     dialogs/ui/dialogs_top_bar_suggestion_content.cpp
     dialogs/ui/dialogs_top_bar_suggestion_content.h
     dialogs/ui/posts_search_intro.cpp
@@ -395,6 +399,8 @@ PRIVATE
     profile/profile_back_button.cpp
     profile/profile_back_button.h
 
+    settings/sections/settings_silent_send.cpp
+    settings/sections/settings_silent_send.h
     settings/settings_common.cpp
     settings/settings_common.h
     settings/settings_key_navigation.cpp
@@ -545,6 +551,8 @@ PRIVATE
     ui/controls/button_busy.h
     ui/controls/button_context_menu.cpp
     ui/controls/button_context_menu.h
+    ui/controls/audio_disc_button.cpp
+    ui/controls/audio_disc_button.h
     ui/controls/button_labels.cpp
     ui/controls/button_labels.h
     ui/controls/call_button.cpp
@@ -573,6 +581,8 @@ PRIVATE
     ui/controls/invite_link_label.h
     ui/controls/labeled_emoji_tabs.cpp
     ui/controls/labeled_emoji_tabs.h
+    ui/controls/notify_toggle_button.cpp
+    ui/controls/notify_toggle_button.h
     ui/controls/peer_list_dummy.cpp
     ui/controls/peer_list_dummy.h
     ui/controls/popup_selector.cpp
@@ -607,6 +617,8 @@ PRIVATE
     ui/controls/ton_common.h
     ui/controls/ttl_media.cpp
     ui/controls/ttl_media.h
+    ui/controls/warning_tooltip.cpp
+    ui/controls/warning_tooltip.h
     ui/controls/who_reacted_context_action.cpp
     ui/controls/who_reacted_context_action.h
     ui/controls/window_outdated_bar.cpp
@@ -701,6 +713,10 @@ PRIVATE
     ui/widgets/fields/time_part_input_with_placeholder.cpp
     ui/widgets/fields/time_part_input_with_placeholder.h
 
+    ui/widgets/peer_picker_cell.cpp
+    ui/widgets/peer_picker_cell.h
+    ui/widgets/animated_grid.cpp
+    ui/widgets/animated_grid.h
     ui/widgets/chat_filters_tabs_mode.h
     ui/widgets/chat_filters_tabs_slider.cpp
     ui/widgets/chat_filters_tabs_slider.h

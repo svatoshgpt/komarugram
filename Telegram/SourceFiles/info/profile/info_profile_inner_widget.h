@@ -44,6 +44,10 @@ class TabsHost;
 class TopBar;
 struct Origin;
 
+void AddUnofficialSecurityRiskWarning(
+	not_null<Ui::VerticalLayout*> layout,
+	not_null<UserData*> user);
+
 class InnerWidget final : public Ui::RpWidget {
 public:
 	InnerWidget(

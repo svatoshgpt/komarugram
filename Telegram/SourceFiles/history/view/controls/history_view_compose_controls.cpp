@@ -13,33 +13,38 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_text_entities.h"
 #include "history/view/controls/history_view_bot_menu_button.h"
 
+#include "api/api_chat_participants.h"
+#include "api/api_compose_with_ai.h"
+#include "api/api_forward_reply.h"
+#include "api/api_global_privacy.h"
+#include "apiwrap.h"
+#include "base/platform/base_platform_info.h"
+#include "base/qt/qt_key_modifiers.h"
 #include "base/call_delayed.h"
 #include "base/event_filter.h"
 #include "base/options.h"
-#include "base/platform/base_platform_info.h"
-#include "base/qt/qt_key_modifiers.h"
 #include "base/qt_signal_producer.h"
 #include "base/random.h"
 #include "base/timer_rpl.h"
 #include "base/unixtime.h"
 #include "base/weak_ptr.h"
-#include "boxes/star_gift_box.h"
 #include "boxes/compose_ai_box.h"
 #include "boxes/edit_caption_box.h"
 #include "boxes/message_video_edit.h"
 #include "boxes/premium_preview_box.h"
 #include "boxes/send_files_box.h"
 #include "boxes/send_gif_with_caption_box.h"
+#include "boxes/star_gift_box.h"
 #include "calls/group/ui/calls_group_stars_coloring.h"
 #include "calls/group/calls_group_stars_box.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "chat_helpers/emoji_suggestions_widget.h"
+#include "chat_helpers/field_autocomplete.h"
 #include "chat_helpers/message_field.h"
 #include "chat_helpers/rich_paste_toast.h"
 #include "chat_helpers/tabbed_panel.h"
 #include "chat_helpers/tabbed_section.h"
 #include "chat_helpers/tabbed_selector.h"
-#include "chat_helpers/field_autocomplete.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/core_settings.h"
@@ -47,100 +52,98 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/ui_integration.h"
 #include "data/components/ephemeral_messages.h"
 #include "data/notify/data_notify_settings.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/stickers/data_stickers.h"
 #include "data/data_birthday.h"
 #include "data/data_changes.h"
-#include "data/data_compose_stash.h"
-#include "data/data_drafts.h"
-#include "data/data_group_call.h"
-#include "data/data_messages.h"
-#include "data/data_message_reactions.h"
-#include "data/data_saved_sublist.h"
-#include "data/data_session.h"
-#include "data/data_user.h"
-#include "data/data_chat.h"
 #include "data/data_channel.h"
+#include "data/data_chat.h"
+#include "data/data_compose_stash.h"
+#include "data/data_document.h"
+#include "data/data_drafts.h"
 #include "data/data_file_origin.h"
 #include "data/data_forum.h"
 #include "data/data_forum_topic.h"
+#include "data/data_group_call.h"
+#include "data/data_message_reactions.h"
+#include "data/data_messages.h"
 #include "data/data_peer_values.h"
-#include "data/data_document.h"
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
 #include "data/data_poll.h"
 #include "data/data_premium_limits.h" // Data::PremiumLimits.
-#include "data/stickers/data_stickers.h"
-#include "data/stickers/data_custom_emoji.h"
+#include "data/data_saved_sublist.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
 #include "data/data_web_page.h"
-#include "storage/storage_account.h"
-#include "api/api_forward_reply.h"
-#include "api/api_global_privacy.h"
-#include "apiwrap.h"
-#include "api/api_chat_participants.h"
-#include "api/api_compose_with_ai.h"
-#include "ui/boxes/confirm_box.h"
-#include "ui/click_handler.h"
-#include "ui/color_int_conversion.h"
-#include "ui/painter.h"
-#include "ui/power_saving.h"
-#include "history/history.h"
-#include "history/history_item.h"
-#include "history/history_streamed_drafts.h"
-#include "history/history_item_components.h"
-#include "history/history_item_helpers.h"
+#include "history/view/controls/history_view_bot_menu_button.h"
+#include "history/view/controls/history_view_bot_menu_hold.h"
 #include "history/view/controls/history_view_characters_limit.h"
 #include "history/view/controls/history_view_compose_ai_button.h"
 #include "history/view/controls/history_view_compose_ai_tooltip.h"
-#include "history/view/controls/history_view_bot_menu_hold.h"
 #include "history/view/controls/history_view_compose_media_edit_manager.h"
 #include "history/view/controls/history_view_compose_stash_hint.h"
+#include "history/view/controls/history_view_draft_options.h"
 #include "history/view/controls/history_view_forward_panel.h"
 #include "history/view/controls/history_view_rich_draft_preview.h"
-#include "history/view/controls/history_view_draft_options.h"
 #include "history/view/controls/history_view_suggest_options.h"
 #include "history/view/controls/history_view_ttl_button.h"
+#include "history/view/controls/history_view_voice_live_text.h"
 #include "history/view/controls/history_view_voice_record_bar.h"
 #include "history/view/controls/history_view_webpage_processor.h"
 #include "history/view/history_view_reply.h"
 #include "history/view/history_view_schedule_box.h"
-#include "inline_bots/bot_attach_web_view.h"
-#include "inline_bots/inline_results_widget.h"
-#include "inline_bots/inline_bot_result.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "history/history_item_components.h"
+#include "history/history_item_helpers.h"
+#include "history/history_streamed_drafts.h"
 #include "info/profile/info_profile_values.h"
+#include "inline_bots/bot_attach_web_view.h"
+#include "inline_bots/inline_bot_result.h"
+#include "inline_bots/inline_results_widget.h"
 #include "iv/editor/iv_editor_session.h"
 #include "iv/iv_rich_page.h"
 #include "lang/lang_keys.h"
+#include "main/session/send_as_peers.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
-#include "main/session/send_as_peers.h"
-#include "media/audio/media_audio_capture.h"
+#include "mainwindow.h"
 #include "media/audio/media_audio.h"
-#include "mtproto/mtproto_config.h"
+#include "media/audio/media_audio_capture.h"
 #include "menu/menu_send.h"
+#include "mtproto/mtproto_config.h"
 #include "settings/sections/settings_premium.h"
+#include "storage/storage_account.h"
 #include "support/support_common.h"
 #include "support/support_helper.h"
-#include "ui/item_text_options.h"
-#include "ui/text/text_options.h"
-#include "ui/text/text_utilities.h"
-#include "ui/ui_utility.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/dropdown_menu.h"
-#include "ui/text/format_values.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/chat/choose_send_as.h"
 #include "ui/controls/compose_ai_button_factory.h"
 #include "ui/controls/emoji_button.h"
-#include "ui/controls/send_button.h"
 #include "ui/controls/send_as_button.h"
+#include "ui/controls/send_button.h"
 #include "ui/controls/silent_toggle.h"
-#include "ui/chat/choose_send_as.h"
-#include "ui/effects/spoiler_mess.h"
 #include "ui/effects/reaction_fly_animation.h"
+#include "ui/effects/spoiler_mess.h"
+#include "ui/text/format_values.h"
+#include "ui/text/text_options.h"
+#include "ui/text/text_utilities.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/dropdown_menu.h"
+#include "ui/click_handler.h"
+#include "ui/color_int_conversion.h"
+#include "ui/item_text_options.h"
+#include "ui/painter.h"
+#include "ui/power_saving.h"
+#include "ui/ui_utility.h"
 #include "webrtc/webrtc_environment.h"
 #include "window/window_adaptive.h"
 #include "window/window_columns.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
-#include "mainwindow.h"
+
 #include "styles/style_calls.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -775,17 +778,17 @@ void FieldHeader::paintEditOrReplyToMessage(Painter &p) {
 		: nullptr;
 	const auto pollMediaHasPreview = pollMediaPtr
 		&& (pollMediaPtr->photo || pollMediaPtr->document);
-	_shownMessageHasPreview = pollMediaHasPreview
-		|| (media && media->hasReplyPreview());
+	const auto hasMediaPreview = media && media->hasReplyPreview();
 	const auto preview = _mediaEditManager
 		? _mediaEditManager.mediaPreview()
 		: pollMediaHasPreview
 		? (pollMediaPtr->photo
 			? pollMediaPtr->photo->getReplyPreview(_shownMessage)
 			: pollMediaPtr->document->getReplyPreview(_shownMessage))
-		: (media && media->hasReplyPreview())
+		: hasMediaPreview
 		? media->replyPreview()
 		: nullptr;
+	_shownMessageHasPreview = preview || pollMediaHasPreview || hasMediaPreview;
 	const auto spoilered = _mediaEditManager.spoilered();
 	if (!spoilered) {
 		_shownPreviewSpoiler = nullptr;
@@ -1483,6 +1486,9 @@ ComposeControls::~ComposeControls() {
 	saveFieldToHistoryLocalDraft();
 	unregisterDraftSources();
 	setTabbedPanel(nullptr);
+	if (const auto menu = base::take(_attachBotsMenu)) {
+		menu->hideFast();
+	}
 	session().api().request(_inlineBotResolveRequestId).cancel();
 }
 
@@ -1530,6 +1536,12 @@ void ComposeControls::setHistory(SetHistoryArgs &&args) {
 	const auto history = *args.history;
 	if (_history == history) {
 		return;
+	}
+	const auto user = _history ? _history->peer->asUser() : nullptr;
+	if (user
+		&& (user->flags() & UserDataFlag::VoiceMessagesForbidden)
+		&& _voiceRecordBar->isActive()) {
+		_voiceRecordBar->dismiss();
 	}
 	untrackThreadFieldVisibility();
 	unregisterDraftSources();
@@ -2448,6 +2460,8 @@ void ComposeControls::showStarted() {
 		_sendAsFileTooltipManager->hideFast();
 	}
 	_wrap->hide();
+	updateAiButtonVisibility();
+	updateSendAsFileVisibility();
 	if (_writeRestricted) {
 		_writeRestricted->hide();
 	}
@@ -2474,16 +2488,16 @@ void ComposeControls::showFinished() {
 	}
 	_expand->raise();
 	_discardRichDraft->raise();
+	_voiceRecordBar->orderControls();
+}
+
+void ComposeControls::raisePanels() {
 	if (_aiTooltipManager) {
 		_aiTooltipManager->showFinished();
 	}
 	if (_sendAsFileTooltipManager) {
 		_sendAsFileTooltipManager->showFinished();
 	}
-	_voiceRecordBar->orderControls();
-}
-
-void ComposeControls::raisePanels() {
 	if (_autocomplete) {
 		_autocomplete->raise();
 	}
@@ -2515,7 +2529,10 @@ TextWithTags ComposeControls::getTextWithAppliedMarkdown() const {
 	return _field->getTextWithAppliedMarkdown();
 }
 
-void ComposeControls::clear(bool keepReply) {
+void ComposeControls::clear(bool keepReply, const TextWithTags *sent) {
+	if (_history && !isEditingMessage()) {
+		Controls::DropSentDraft(_history, draftKeyCurrent(), _field, sent);
+	}
 	// Otherwise cancelReplyMessage() will save the draft.
 	const auto saveTextDraft = keepReply || !replyingToMessage();
 	setFieldText(
@@ -3169,6 +3186,10 @@ int ComposeControls::shownStarsPerMessage() const {
 
 void ComposeControls::clearListenState() {
 	_voiceRecordBar->clearListenState();
+}
+
+void ComposeControls::discardVoiceRecognition() {
+	_voiceRecordBar->discardRecognition();
 }
 
 void ComposeControls::clearChosenStarsForMessage() {
@@ -4588,24 +4609,9 @@ void ComposeControls::initVoiceRecordBar() {
 	}, _recordingStateLifetime);
 
 	_voiceRecordBar->setStartRecordingFilter([=] {
-		const auto error = [&]() -> Data::SendError {
-			const auto peer = _history ? _history->peer.get() : nullptr;
-			if (peer) {
-				if (const auto error = Data::RestrictionError(
-						peer,
-						ChatRestriction::SendVoiceMessages)) {
-					return error;
-				}
-			}
-			return {};
-		}();
-		if (error) {
-			Data::ShowSendErrorToast(_show, _history->peer, error);
-			return true;
-		} else if (_showSlowmodeError && _showSlowmodeError()) {
-			return true;
-		}
-		return false;
+		return _history ? _history->peer.get() : nullptr;
+	}, [=] {
+		return _showSlowmodeError && _showSlowmodeError();
 	});
 
 	_voiceRecordBar->setTTLFilter([=] {
@@ -4620,17 +4626,26 @@ void ComposeControls::initVoiceRecordBar() {
 	});
 
 	_voiceRecordBar->recordingTipRequests(
-	) | rpl::on_next([=] {
-		Core::App().settings().setRecordVideoMessages(
-			!Core::App().settings().recordVideoMessages());
+	) | rpl::on_next([=](bool refused) {
+		const auto both = Webrtc::RecordAvailability::VideoAndAudio;
+		if (refused && _recordAvailability != both) {
+			return;
+		}
+		const auto textOnly = _voiceRecordBar->recordTextOnly();
+		if (!textOnly) {
+			Core::App().settings().setRecordVideoMessages(
+				!Core::App().settings().recordVideoMessages());
+		}
 		updateSendButtonType();
+		if (refused) {
+			return;
+		}
 		switch (_send->type()) {
-		case Ui::SendButton::Type::Record: {
-			const auto both = Webrtc::RecordAvailability::VideoAndAudio;
-			_show->showToast((_recordAvailability == both)
+		case Ui::SendButton::Type::Record:
+			_show->showToast((_recordAvailability == both && !textOnly)
 				? tr::lng_record_voice_tip(tr::now)
 				: tr::lng_record_hold_tip(tr::now));
-		} break;
+			break;
 		case Ui::SendButton::Type::Round:
 			_show->showToast(tr::lng_record_video_tip(tr::now));
 			break;
@@ -4665,6 +4680,18 @@ void ComposeControls::initVoiceRecordBar() {
 		if (_history && _history->draft(draftKey(DraftType::Normal))) {
 			applyDraft();
 		}
+	}, _wrap->lifetime());
+
+	_voiceRecordBar->sendTextRequests(
+	) | rpl::filter([=] {
+		const auto key = _features.richEditor
+			? draftKey(DraftType::Normal)
+			: Data::DraftKey::None();
+		return Controls::CanSendLiveText(_show, _history, key, _field);
+	}) | rpl::on_next([=](const QString &text) {
+		_voiceRecordBar->dismiss();
+		setText({ text });
+		_sendCustomRequests.fire({});
 	}, _wrap->lifetime());
 
 	Shortcuts::Requests(
@@ -4735,8 +4762,7 @@ void ComposeControls::initAiButton() {
 		_parent,
 		_aiButton,
 		tr::lng_ai_compose_tooltip(tr::rich),
-		"ai_compose_tooltip_hidden"_cs,
-		[=] { return _wrap->width(); });
+		"ai_compose_tooltip_hidden"_cs);
 }
 
 void ComposeControls::initSendAsFileButton() {
@@ -4757,8 +4783,7 @@ void ComposeControls::initSendAsFileButton() {
 		_parent,
 		_sendAsFile,
 		tr::lng_send_as_file_tooltip(tr::rich),
-		"send_as_file_tooltip_hidden"_cs,
-		[=] { return _wrap->width(); });
+		"send_as_file_tooltip_hidden"_cs);
 }
 
 void ComposeControls::initDiscardRichDraftButton() {
@@ -5026,7 +5051,9 @@ auto ComposeControls::computeSendButtonType() const {
 	} else if (showRecordButton()) {
 		const auto both = Webrtc::RecordAvailability::VideoAndAudio;
 		const auto video = Core::App().settings().recordVideoMessages();
-		return (video && _recordAvailability == both)
+		return (video
+			&& _recordAvailability == both
+			&& !_voiceRecordBar->recordTextOnly())
 			? Type::Round
 			: Type::Record;
 	} else if (showEditStarsButton()) {
@@ -5100,18 +5127,8 @@ void ComposeControls::updateSendButtonType() {
 	const auto type = showStopButton()
 		? Type::Stop
 		: computeSendButtonType();
-	const auto forbidden = [&] {
-		if (type != Type::Record && type != Type::Round) {
-			return false;
-		}
-		if (!_history) {
-			return false;
-		}
-		const auto restriction = (type == Type::Record)
-			? ChatRestriction::SendVoiceMessages
-			: ChatRestriction::SendVideoMessages;
-		return !!Data::RestrictionError(_history->peer, restriction);
-	}();
+	const auto forbidden = (type == Type::Record || type == Type::Round)
+		&& _voiceRecordBar->recordForbidden(type == Type::Round);
 	const auto delay = [&] {
 		return (type != Type::Cancel
 			&& type != Type::Save
@@ -5748,6 +5765,12 @@ bool ComposeControls::refreshBotMenuButton() {
 }
 
 void ComposeControls::updateOuterGeometry(QRect rect) {
+	if (_aiTooltipManager) {
+		_aiTooltipManager->updateGeometry();
+	}
+	if (_sendAsFileTooltipManager) {
+		_sendAsFileTooltipManager->updateGeometry();
+	}
 	if (_inlineResults) {
 		_inlineResults->moveBottom(rect.y());
 	}
@@ -5856,7 +5879,9 @@ bool ComposeControls::updateSendAsButton(
 }
 
 void ComposeControls::updateAttachBotsMenu() {
-	_attachBotsMenu = nullptr;
+	if (const auto menu = base::take(_attachBotsMenu)) {
+		menu->hideFast();
+	}
 	if (!_features.attachBotsMenu
 		|| !_features.attachments
 		|| !_history
@@ -6273,6 +6298,9 @@ void ComposeControls::updateForwarding() {
 bool ComposeControls::handleCancelRequest() {
 	if (_isInlineBot) {
 		cancelInlineBot();
+		return true;
+	} else if (_attachBotsMenu && !_attachBotsMenu->isHidden()) {
+		_attachBotsMenu->hideAnimated();
 		return true;
 	} else if (_autocomplete && !_autocomplete->isHidden()) {
 		_autocomplete->hideAnimated();

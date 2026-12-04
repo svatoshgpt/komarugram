@@ -65,6 +65,7 @@ struct Details {
 	bool aiComposeAllowed = false;
 	bool translateAllowed = false;
 	bool replyToForward = false;
+	std::optional<bool> silentByDefault;
 };
 
 } // namespace SendMenu
