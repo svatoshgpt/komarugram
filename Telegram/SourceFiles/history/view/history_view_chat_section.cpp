@@ -130,6 +130,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "window/window_controller.h"
 #include "window/window_peer_menu.h"
+#include "data/data_ai_compose_tones.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
