@@ -350,7 +350,8 @@ bool FFMpegReaderImplementation::start(Mode mode, crl::time &positionMs) {
 		&& largeEnoughForHw
 		&& AyuSettings::getInstance().gpuGifDecode()) {
 		if (auto hw = FFmpeg::MakeCodecPointer({
-			.stream = _fmtContext->streams[_streamId],
+			.parameters = codecpar,
+			.timeBase = _fmtContext->streams[_streamId]->time_base,
 			.hwAllowed = true,
 			.videoMaxArea = MaxAreaForMode(_mode),
 		})) {
@@ -470,7 +471,10 @@ QString FFMpegReaderImplementation::logData() const {
 }
 
 FFMpegReaderImplementation::~FFMpegReaderImplementation() {
-	if (_codecContext) avcodec_free_context(&_codecContext);
+	if (_codecContext) {
+		FFmpeg::CodecDeleter()(_codecContext);
+		_codecContext = nullptr;
+	}
 	if (_opened) {
 		avformat_close_input(&_fmtContext);
 	}
