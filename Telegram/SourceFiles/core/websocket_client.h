@@ -24,7 +24,8 @@ public:
 		const QString &host,
 		int port,
 		const QString &requestTarget,
-		const QString &subprotocol);
+		const QString &subprotocol,
+		const QString &origin = QString());
 	void sendText(const QByteArray &message);
 	void sendBinary(const QByteArray &message);
 	void close();
@@ -56,6 +57,7 @@ private:
 	QString _host;
 	QString _target;
 	QString _subprotocol;
+	QString _origin;
 	QByteArray _key;
 	QByteArray _incoming;
 	State _state = State::Idle;

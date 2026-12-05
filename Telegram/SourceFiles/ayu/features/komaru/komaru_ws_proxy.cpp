@@ -10,11 +10,18 @@
 #include "core/core_settings.h"
 #include "core/websocket_client.h"
 #include "mtproto/mtproto_proxy_data.h"
+#include "settings.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QCryptographicHash>
+#include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QFile>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 #include <QtCore/QPointer>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QUrl>
 #include <QtNetwork/QHostAddress>
 #include <QtNetwork/QNetworkAccessManager>
@@ -35,6 +42,141 @@ namespace {
 
 constexpr auto kPingUrl = "https://kws2.web.telegram.org/apiws";
 constexpr auto kPingTimeoutMs = 8000;
+constexpr auto kUpstreamSyncUrl =
+	"https://raw.githubusercontent.com/Flowseal/tg-ws-proxy/main/proxy/tg_ws_proxy.py";
+constexpr auto kSyncIntervalMs = crl::time(6 * 60 * 60 * 1000);
+constexpr auto kMaxWsChunkSize = qsizetype(32 * 1024);
+constexpr auto kMaxPendingBytes = qsizetype(16 * 1024 * 1024);
+constexpr auto kWebOrigin = "https://web.telegram.org";
+
+struct EndpointConfig {
+	QString wsPath = u"/apiws"_q;
+	QString wsDomainSuffix = u"web.telegram.org"_q;
+	QString wsPrefix = u"kws"_q;
+	QString mediaSuffix = u"-1"_q;
+	crl::time lastSynced = 0;
+	bool loaded = false;
+	bool syncing = false;
+};
+
+EndpointConfig &Config() {
+	static auto result = EndpointConfig();
+	return result;
+}
+
+[[nodiscard]] QString ConfigPath() {
+	return cWorkingDir() + u"tdata/komaru_ws_proxy.json"_q;
+}
+
+void LoadConfigIfNeeded() {
+	auto &cfg = Config();
+	if (cfg.loaded) {
+		return;
+	}
+	cfg.loaded = true;
+	auto file = QFile(ConfigPath());
+	if (!file.open(QIODevice::ReadOnly)) {
+		return;
+	}
+	const auto root = QJsonDocument::fromJson(file.readAll()).object();
+	if (const auto v = root.value(u"wsPath"_q).toString(); !v.isEmpty()) {
+		cfg.wsPath = v;
+	}
+	if (const auto v = root.value(u"wsDomainSuffix"_q).toString(); !v.isEmpty()) {
+		cfg.wsDomainSuffix = v;
+	}
+	if (const auto v = root.value(u"wsPrefix"_q).toString(); !v.isEmpty()) {
+		cfg.wsPrefix = v;
+	}
+	if (const auto v = root.value(u"mediaSuffix"_q).toString(); !v.isEmpty()) {
+		cfg.mediaSuffix = v;
+	}
+}
+
+void SaveConfig() {
+	const auto &cfg = Config();
+	QDir().mkpath(cWorkingDir() + u"tdata"_q);
+	auto file = QFile(ConfigPath());
+	if (!file.open(QIODevice::WriteOnly)) {
+		return;
+	}
+	const auto root = QJsonObject{
+		{ u"wsPath"_q, cfg.wsPath },
+		{ u"wsDomainSuffix"_q, cfg.wsDomainSuffix },
+		{ u"wsPrefix"_q, cfg.wsPrefix },
+		{ u"mediaSuffix"_q, cfg.mediaSuffix },
+	};
+	file.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+}
+
+[[nodiscard]] QStringList CandidateHosts(int absDc, bool isMedia) {
+	LoadConfigIfNeeded();
+	const auto &cfg = Config();
+	static const std::array<QLatin1String, 5> kNamedDcs = {
+		QLatin1String("pluto"),
+		QLatin1String("venus"),
+		QLatin1String("aurora"),
+		QLatin1String("vesta"),
+		QLatin1String("flora"),
+	};
+	const auto dc = std::clamp(absDc, 1, 5);
+	const auto named = QString::fromLatin1(kNamedDcs[dc - 1]);
+	const auto kwsBase = u"%1%2.%3"_q.arg(cfg.wsPrefix).arg(dc).arg(cfg.wsDomainSuffix);
+	const auto kwsMedia = u"%1%2%3.%4"_q
+		.arg(cfg.wsPrefix)
+		.arg(dc)
+		.arg(cfg.mediaSuffix)
+		.arg(cfg.wsDomainSuffix);
+	const auto namedBase = u"%1.%2"_q.arg(named).arg(cfg.wsDomainSuffix);
+	const auto namedMedia = u"%1%2.%3"_q.arg(named).arg(cfg.mediaSuffix).arg(cfg.wsDomainSuffix);
+
+	auto hosts = QStringList();
+	if (isMedia) {
+		hosts << kwsMedia << kwsBase << namedMedia << namedBase;
+	} else {
+		hosts << kwsBase << kwsMedia << namedBase;
+	}
+	hosts.removeDuplicates();
+	return hosts;
+}
+
+QNetworkAccessManager &Network();
+
+void SyncUpstreamConfig() {
+	LoadConfigIfNeeded();
+	auto &cfg = Config();
+	const auto now = crl::now();
+	if (cfg.syncing || (cfg.lastSynced && (now - cfg.lastSynced < kSyncIntervalMs))) {
+		return;
+	}
+	cfg.syncing = true;
+	auto request = QNetworkRequest(QUrl(QString::fromLatin1(kUpstreamSyncUrl)));
+	request.setTransferTimeout(kPingTimeoutMs);
+	request.setHeader(QNetworkRequest::UserAgentHeader, u"KomaruGram"_q);
+	const auto reply = Network().get(request);
+	QObject::connect(reply, &QNetworkReply::finished, [reply] {
+		auto &cfg = Config();
+		cfg.syncing = false;
+		if (reply->error() == QNetworkReply::NoError) {
+			const auto body = QString::fromUtf8(reply->readAll());
+			// Extract ws path (e.g. "/apiws") and domain suffix (e.g. "web.telegram.org")
+			// from Flowseal/tg-ws-proxy source if upstream ever updates them.
+			static const auto pathRe = QRegularExpression(u"(/apiws[a-zA-Z0-9_-]*)"_q);
+			static const auto domainRe = QRegularExpression(
+				u"([a-z]+)\\{?dc\\}?[-0-9]*\\.(web\\.telegram\\.org|telegram\\.org)"_q);
+			if (const auto m = pathRe.match(body); m.hasMatch()) {
+				cfg.wsPath = m.captured(1);
+			}
+			if (const auto m = domainRe.match(body); m.hasMatch()) {
+				cfg.wsPrefix = m.captured(1);
+				cfg.wsDomainSuffix = m.captured(2);
+			}
+			cfg.lastSynced = crl::now();
+			SaveConfig();
+		}
+		reply->deleteLater();
+	});
+}
 
 class AesCtr final {
 public:
@@ -190,26 +332,37 @@ private:
 		if (decrypted.size() != 64) {
 			return false;
 		}
-		const auto tag = decrypted.mid(56, 4);
-		const auto rawDc = qint16(
+		_tag = decrypted.mid(56, 4);
+		_rawDc = qint16(
 			uchar(decrypted[60]) | (uchar(decrypted[61]) << 8));
-		auto absDc = std::abs(int(rawDc));
+		auto absDc = std::abs(int(_rawDc));
 		if (absDc == 203) {
 			absDc = 2;
 		}
 		if (absDc < 1 || absDc > 5) {
 			absDc = 2;
 		}
-		const auto isMedia = (rawDc < 0);
+		const auto isMedia = (_rawDc < 0);
+		_candidateHosts = CandidateHosts(absDc, isMedia);
+		_hostIndex = 0;
+
+		return connectNextHost();
+	}
+
+	bool connectNextHost() {
+		if (_closed || _hostIndex >= _candidateHosts.size()) {
+			return false;
+		}
+		const auto wsHost = _candidateHosts[_hostIndex++];
 
 		// Build fresh 64-byte upstream Obfuscated2 init packet for web.telegram.org.
 		auto upInit = QByteArray(64, Qt::Uninitialized);
 		do {
 			RAND_bytes(reinterpret_cast<uchar*>(upInit.data()), 64);
 		} while (IsForbiddenPrefix(reinterpret_cast<const uchar*>(upInit.constData())));
-		std::memcpy(upInit.data() + 56, tag.constData(), 4);
-		upInit[60] = char(rawDc & 0xFF);
-		upInit[61] = char((rawDc >> 8) & 0xFF);
+		std::memcpy(upInit.data() + 56, _tag.constData(), 4);
+		upInit[60] = char(_rawDc & 0xFF);
+		upInit[61] = char((_rawDc >> 8) & 0xFF);
 
 		const auto upEncKey = upInit.mid(8, 32);
 		const auto upEncIv = upInit.mid(40, 16);
@@ -234,9 +387,15 @@ private:
 		_upInitPacket = upInit;
 		std::memcpy(_upInitPacket.data() + 56, upEncrypted.constData() + 56, 8);
 
-		const auto wsHost = isMedia
-			? u"kws%1-1.web.telegram.org"_q.arg(absDc)
-			: u"kws%1.web.telegram.org"_q.arg(absDc);
+		if (_ws) {
+			_ws->onConnected = nullptr;
+			_ws->onBinary = nullptr;
+			_ws->onClosed = nullptr;
+			_ws->close();
+			_ws->deleteLater();
+			_ws = nullptr;
+		}
+		_wsConnected = false;
 
 		_ws = new Core::WebSocketClient(this);
 		_ws->onConnected = [=] {
@@ -246,15 +405,18 @@ private:
 			_wsConnected = true;
 			_ws->sendBinary(_upInitPacket);
 			_upInitPacket.clear();
-			for (const auto &pending : _pendingToWs) {
-				_ws->sendBinary(pending);
+			for (const auto &plain : _replayPlain) {
+				sendEncryptedChunked(plain);
 			}
-			_pendingToWs.clear();
-			_pendingBytes = 0;
 		};
 		_ws->onBinary = [=](QByteArray payload) {
 			if (_closed || !_client || payload.isEmpty()) {
 				return;
+			}
+			if (!_gotUpstreamData) {
+				_gotUpstreamData = true;
+				_replayPlain.clear();
+				_pendingBytes = 0;
 			}
 			const auto plain = _upDec.process(payload);
 			const auto out = _clientEnc.process(plain);
@@ -263,27 +425,50 @@ private:
 			}
 		};
 		_ws->onClosed = [=] {
+			if (!_closed && !_gotUpstreamData && connectNextHost()) {
+				return;
+			}
 			closeAll();
 		};
-		_ws->connectTo(wsHost, 443, u"/apiws"_q, u"binary"_q);
+		_ws->connectTo(
+			wsHost,
+			443,
+			Config().wsPath,
+			u"binary"_q,
+			QString::fromLatin1(kWebOrigin));
 		return true;
+	}
+
+	void sendEncryptedChunked(const QByteArray &plain) {
+		if (!_wsConnected || !_ws || plain.isEmpty()) {
+			return;
+		}
+		for (qsizetype offset = 0; offset < plain.size(); offset += kMaxWsChunkSize) {
+			const auto slice = plain.mid(
+				offset,
+				std::min(kMaxWsChunkSize, plain.size() - offset));
+			const auto encrypted = _upEnc.process(slice);
+			if (!encrypted.isEmpty()) {
+				_ws->sendBinary(encrypted);
+			}
+		}
 	}
 
 	void forwardClientToUpstream(const QByteArray &chunk) {
 		const auto plain = _clientDec.process(chunk);
-		const auto encrypted = _upEnc.process(plain);
-		if (encrypted.isEmpty()) {
+		if (plain.isEmpty()) {
 			return;
 		}
-		if (_wsConnected && _ws) {
-			_ws->sendBinary(encrypted);
-		} else {
-			_pendingBytes += encrypted.size();
-			if (_pendingBytes > 4 * 1024 * 1024) {
+		if (!_gotUpstreamData) {
+			_pendingBytes += plain.size();
+			if (_pendingBytes > kMaxPendingBytes) {
 				closeAll();
 				return;
 			}
-			_pendingToWs.push_back(encrypted);
+			_replayPlain.push_back(plain);
+		}
+		if (_wsConnected && _ws) {
+			sendEncryptedChunked(plain);
 		}
 	}
 
@@ -309,8 +494,12 @@ private:
 	QPointer<Core::WebSocketClient> _ws;
 	QByteArray _secret;
 	QByteArray _initBuf;
+	QByteArray _tag;
+	qint16 _rawDc = 0;
+	QStringList _candidateHosts;
+	qsizetype _hostIndex = 0;
 	QByteArray _upInitPacket;
-	std::vector<QByteArray> _pendingToWs;
+	std::vector<QByteArray> _replayPlain;
 	qsizetype _pendingBytes = 0;
 	AesCtr _clientDec;
 	AesCtr _clientEnc;
@@ -318,6 +507,7 @@ private:
 	AesCtr _upDec;
 	bool _handshakeDone = false;
 	bool _wsConnected = false;
+	bool _gotUpstreamData = false;
 	bool _closed = false;
 };
 
@@ -362,6 +552,7 @@ bool IsConnecting() {
 }
 
 void Enable(Fn<void(QString error)> done) {
+	SyncUpstreamConfig();
 	auto &state = Instance();
 	if (!state.server) {
 		state.secret16 = QByteArray(16, Qt::Uninitialized);

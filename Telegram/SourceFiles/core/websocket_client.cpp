@@ -53,7 +53,8 @@ void WebSocketClient::connectTo(
 		const QString &host,
 		int port,
 		const QString &requestTarget,
-		const QString &subprotocol) {
+		const QString &subprotocol,
+		const QString &origin) {
 	if (_state != State::Idle) {
 		return;
 	}
@@ -61,6 +62,7 @@ void WebSocketClient::connectTo(
 	_port = port;
 	_target = requestTarget;
 	_subprotocol = subprotocol;
+	_origin = origin;
 	_state = State::Connecting;
 	_socket.connectToHostEncrypted(host, quint16(port));
 }
@@ -91,6 +93,9 @@ void WebSocketClient::sendUpgradeRequest() {
 		+ u"Sec-WebSocket-Version: 13\r\n"_q;
 	if (!_subprotocol.isEmpty()) {
 		request += u"Sec-WebSocket-Protocol: "_q + _subprotocol + u"\r\n"_q;
+	}
+	if (!_origin.isEmpty()) {
+		request += u"Origin: "_q + _origin + u"\r\n"_q;
 	}
 	request += u"\r\n"_q;
 	_socket.write(request.toLatin1());
