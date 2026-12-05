@@ -462,8 +462,6 @@ void AddUnofficialSecurityRiskWarning(
 	}, content->lifetime());
 }
 
-} // namespace
-
 void AddNowPlayingBlock(
 		not_null<Ui::VerticalLayout*> container,
 		Ui::VerticalBlocks &blocks,
