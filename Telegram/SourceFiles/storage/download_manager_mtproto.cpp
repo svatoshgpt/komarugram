@@ -449,7 +449,7 @@ bool DownloadManagerMtproto::killSessions(MTP::DcId dcId, bool retry) {
 	}
 	auto &instance = api().instance();
 	auto allRetired = true;
-	for (auto j = 0; j != kMaxSessionsCount; ++j) {
+	for (auto j = 0; j != MaxSessionsCount(); ++j) {
 		if (!instance.killSessionIfIdle(MTP::downloadDcId(dcId, j))) {
 			allRetired = false;
 		}
