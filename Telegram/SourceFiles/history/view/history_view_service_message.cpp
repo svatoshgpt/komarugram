@@ -1312,7 +1312,7 @@ void EmptyPainter::paint(
 			innerWidth,
 			kMaxTextLines);
 
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.drawEllipse(
 			left,
