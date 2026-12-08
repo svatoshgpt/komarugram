@@ -249,6 +249,10 @@ fn kept_library(relative: &str, size: u64) -> bool {
     const KEPT_TREES: &[&str] = &[
         "tlottie/",
         "wallet-engine/",
+        "tinyasr/",
+        "tinylid/",
+        "tmath/",
+        "tmarkdown/",
         "nv-codec-headers/",
         "regex/",
         "qt6_windows7/",
@@ -300,6 +304,11 @@ mod tests {
         assert!(kept("tlottie/src/lib.rs", 1));
         assert!(kept("wallet-engine/Cargo.toml", 1));
         assert!(kept("win64/tlottie/Cargo.toml", 1));
+        for name in ["tinyasr", "tinylid", "tmath", "tmarkdown"] {
+            assert!(kept(&format!("win64/{name}/Cargo.toml"), 1));
+            assert!(kept(&format!("{name}/src/lib.rs"), 1));
+            assert!(!kept(&format!("{name}/target/debug/out.rlib"), 1));
+        }
         assert!(kept("nv-codec-headers/ffnvcodec.pc.in", 1));
         assert!(kept("cache_keys/qt_6", 1));
         assert!(kept("ffmpeg/Makefile", 1));
