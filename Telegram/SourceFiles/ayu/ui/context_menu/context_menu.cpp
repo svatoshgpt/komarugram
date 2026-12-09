@@ -417,7 +417,8 @@ void AddMessagePluginsAction(
 			}, &st::menuIconCustomize);
 		}
 	};
-	menu->addAction(Ui::Menu::MenuCallback::Args{
+	const auto addAction = Ui::Menu::CreateAddActionCallback(menu);
+	addAction(Ui::Menu::MenuCallback::Args{
 		.text = tr::ayu_PluginsTitle(tr::now),
 		.icon = &st::ayuPluginsIcon,
 		.fillSubmenu = fillSubmenu,
