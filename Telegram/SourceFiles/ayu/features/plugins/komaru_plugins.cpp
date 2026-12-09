@@ -13,7 +13,19 @@
 #include "main/main_session.h"
 #include "mtproto/mtp_instance.h"
 #include "base/call_delayed.h"
+#include "core/click_handler_types.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
+#include "data/data_user.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "styles/style_layers.h"
+#include "styles/style_settings.h"
+#include "ui/layers/generic_box.h"
 #include "ui/toast/toast.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/labels.h"
+#include "window/window_controller.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QDirIterator>
@@ -382,6 +394,13 @@ void CopyHostScripts() {
 		QString::number(account->session().userId().bare));
 	result.insert(u"dc_id"_q, mtp.mainDcId());
 	result.insert(u"test"_q, mtp.isTestMode());
+	if (const auto self = account->session().user()) {
+		result.insert(u"first_name"_q, self->firstName);
+		result.insert(u"last_name"_q, self->lastName);
+		result.insert(u"username"_q, self->username());
+		result.insert(u"phone"_q, self->phone());
+		result.insert(u"premium"_q, self->isPremium());
+	}
 	return result;
 }
 
@@ -687,6 +706,185 @@ void RunPluginInputPeer(const QJsonObject &message) {
 	ReplyToPluginRequest(std::move(reply));
 }
 
+[[nodiscard]] QJsonArray EntitiesToJson(const EntitiesInText &entities) {
+	auto result = QJsonArray();
+	for (const auto &entity : entities) {
+		auto type = QString();
+		switch (entity.type()) {
+		case EntityType::Bold: type = u"bold"_q; break;
+		case EntityType::Italic: type = u"italic"_q; break;
+		case EntityType::Underline: type = u"underline"_q; break;
+		case EntityType::StrikeOut: type = u"strikeout"_q; break;
+		case EntityType::Code: type = u"code"_q; break;
+		case EntityType::Pre: type = u"pre"_q; break;
+		case EntityType::Spoiler: type = u"spoiler"_q; break;
+		case EntityType::Blockquote: type = u"blockquote"_q; break;
+		case EntityType::CustomUrl: type = u"custom_url"_q; break;
+		case EntityType::Url: type = u"url"_q; break;
+		case EntityType::Email: type = u"email"_q; break;
+		case EntityType::Hashtag: type = u"hashtag"_q; break;
+		case EntityType::Cashtag: type = u"cashtag"_q; break;
+		case EntityType::Mention: type = u"mention"_q; break;
+		case EntityType::MentionName: type = u"mention_name"_q; break;
+		case EntityType::CustomEmoji: type = u"custom_emoji"_q; break;
+		case EntityType::BotCommand: type = u"bot_command"_q; break;
+		default: break;
+		}
+		if (type.isEmpty()) {
+			continue;
+		}
+		auto obj = QJsonObject();
+		obj.insert(u"type"_q, type);
+		obj.insert(u"offset"_q, entity.offset());
+		obj.insert(u"length"_q, entity.length());
+		if (!entity.data().isEmpty()) {
+			obj.insert(u"data"_q, entity.data());
+		}
+		result.push_back(obj);
+	}
+	return result;
+}
+
+[[nodiscard]] EntitiesInText EntitiesFromJson(const QJsonArray &items) {
+	auto result = EntitiesInText();
+	for (const auto &entry : items) {
+		const auto obj = entry.toObject();
+		const auto kind = obj.value(u"type"_q).toString();
+		auto type = EntityType::Invalid;
+		if (kind == u"bold"_q) type = EntityType::Bold;
+		else if (kind == u"italic"_q) type = EntityType::Italic;
+		else if (kind == u"underline"_q) type = EntityType::Underline;
+		else if (kind == u"strikeout"_q) type = EntityType::StrikeOut;
+		else if (kind == u"code"_q) type = EntityType::Code;
+		else if (kind == u"pre"_q) type = EntityType::Pre;
+		else if (kind == u"spoiler"_q) type = EntityType::Spoiler;
+		else if (kind == u"blockquote"_q) type = EntityType::Blockquote;
+		else if (kind == u"custom_url"_q) type = EntityType::CustomUrl;
+		else if (kind == u"url"_q) type = EntityType::Url;
+		else if (kind == u"email"_q) type = EntityType::Email;
+		else if (kind == u"hashtag"_q) type = EntityType::Hashtag;
+		else if (kind == u"cashtag"_q) type = EntityType::Cashtag;
+		else if (kind == u"mention"_q) type = EntityType::Mention;
+		else if (kind == u"mention_name"_q) type = EntityType::MentionName;
+		else if (kind == u"custom_emoji"_q) type = EntityType::CustomEmoji;
+		else if (kind == u"bot_command"_q) type = EntityType::BotCommand;
+		if (type == EntityType::Invalid) {
+			continue;
+		}
+		result.push_back(EntityInText(
+			type,
+			obj.value(u"offset"_q).toInt(),
+			obj.value(u"length"_q).toInt(),
+			obj.value(u"data"_q).toString()));
+	}
+	return result;
+}
+
+base::flat_map<QString, QPointer<Ui::GenericBox>> &ActiveAlerts() {
+	static auto result = base::flat_map<QString, QPointer<Ui::GenericBox>>();
+	return result;
+}
+
+void SendAlertResult(const QString &alertId, std::optional<int> which, bool dismiss) {
+	auto command = QJsonObject();
+	command.insert(u"cmd"_q, u"alert_result"_q);
+	command.insert(u"alert_id"_q, alertId);
+	if (which.has_value()) {
+		command.insert(u"which"_q, *which);
+	}
+	if (dismiss) {
+		command.insert(u"dismiss"_q, true);
+	}
+	Request(std::move(command));
+}
+
+void ShowPluginAlert(const QJsonObject &message) {
+	const auto window = Core::App().activePrimaryWindow();
+	if (!window) {
+		return;
+	}
+	const auto alertId = message.value(u"id"_q).toString();
+	const auto title = message.value(u"title"_q).toString();
+	const auto body = message.value(u"message"_q).toString();
+	const auto items = message.value(u"items"_q).toArray();
+	const auto positive = message.value(u"positive"_q).toString();
+	const auto negative = message.value(u"negative"_q).toString();
+	const auto neutral = message.value(u"neutral"_q).toString();
+	const auto red = message.value(u"red"_q).toArray();
+	const auto isRed = [&](int buttonId) {
+		for (const auto &v : red) {
+			if (v.toInt() == buttonId) {
+				return true;
+			}
+		}
+		return false;
+	};
+
+	const auto answered = std::make_shared<bool>(false);
+	auto box = Box([=](not_null<Ui::GenericBox*> box) {
+		if (!title.isEmpty()) {
+			box->setTitle(rpl::single(title));
+		}
+		if (!body.isEmpty()) {
+			const auto label = box->addRow(
+				object_ptr<Ui::FlatLabel>(
+					box,
+					rpl::single(body),
+					st::boxLabel),
+				st::boxPadding);
+			label->setSelectable(true);
+		}
+		for (auto i = 0; i < items.size(); ++i) {
+			const auto text = items[i].toString();
+			const auto btn = box->addRow(
+				object_ptr<Ui::SettingsButton>(
+					box,
+					rpl::single(text),
+					st::settingsButtonNoIcon),
+				style::margins());
+			btn->setClickedCallback([=] {
+				if (!*answered) {
+					*answered = true;
+					SendAlertResult(alertId, i, true);
+				}
+				box->closeBox();
+			});
+		}
+		const auto addBtn = [&](const QString &text, int which, bool left) {
+			if (text.isEmpty()) {
+				return;
+			}
+			const auto &style = isRed(which)
+				? st::attentionBoxButton
+				: st::defaultBoxButton;
+			const auto cb = [=] {
+				if (!*answered) {
+					*answered = true;
+					SendAlertResult(alertId, which, true);
+				}
+				box->closeBox();
+			};
+			if (left) {
+				box->addLeftButton(rpl::single(text), cb, style);
+			} else {
+				box->addButton(rpl::single(text), cb, style);
+			}
+		};
+		addBtn(positive, -1, false);
+		addBtn(negative, -2, false);
+		addBtn(neutral, -3, true);
+		box->boxClosing() | rpl::on_next([=] {
+			ActiveAlerts().remove(alertId);
+			if (!*answered) {
+				*answered = true;
+				SendAlertResult(alertId, std::nullopt, true);
+			}
+		}, box->lifetime());
+	});
+	ActiveAlerts()[alertId] = box.data();
+	window->show(std::move(box));
+}
+
 void HandleEvent(const QJsonObject &message) {
 	auto &state = Instance();
 	const auto event = message.value(u"event"_q).toString();
@@ -712,6 +910,17 @@ void HandleEvent(const QJsonObject &message) {
 	} else if (event == u"clipboard"_q) {
 		QGuiApplication::clipboard()->setText(
 			message.value(u"text"_q).toString());
+	} else if (event == u"open_url"_q) {
+		UrlClickHandler::Open(message.value(u"url"_q).toString());
+	} else if (event == u"alert"_q) {
+		ShowPluginAlert(message);
+	} else if (event == u"alert_dismiss"_q) {
+		const auto id = message.value(u"id"_q).toString();
+		if (const auto box = ActiveAlerts().take(id)) {
+			if (*box) {
+				(*box)->closeBox();
+			}
+		}
 	} else if (event == u"log"_q) {
 		LOG(("Komaru Plugin %1: %2").arg(
 			message.value(u"plugin"_q).toString(),
@@ -1011,19 +1220,59 @@ void ClickMenuItem(
 		not_null<Main::Session*> session,
 		const QString &plugin,
 		const QString &item,
-		not_null<PeerData*> peer) {
-	// exteraGram passes Android dialog ids: chats and channels negative.
-	const auto bare = peer->isUser()
-		? qint64(peerToUser(peer->id).bare)
-		: peer->isChat()
-		? qint64(peerToChat(peer->id).bare)
-		: qint64(peerToChannel(peer->id).bare);
+		PeerData *peer,
+		HistoryItem *message) {
+	if (!peer && message) {
+		peer = message->history()->peer.get();
+	}
 	auto command = QJsonObject();
 	command.insert(u"cmd"_q, u"menu_click"_q);
 	command.insert(u"plugin"_q, plugin);
 	command.insert(u"item"_q, item);
 	command.insert(u"account"_q, AccountIndex(&session->account()));
-	command.insert(u"dialog_id"_q, peer->isUser() ? bare : -bare);
+	if (peer) {
+		// exteraGram passes Android dialog ids: chats and channels negative.
+		const auto bare = peer->isUser()
+			? qint64(peerToUser(peer->id).bare)
+			: peer->isChat()
+			? qint64(peerToChat(peer->id).bare)
+			: qint64(peerToChannel(peer->id).bare);
+		command.insert(u"dialog_id"_q, peer->isUser() ? bare : -bare);
+		auto peerInfo = QJsonObject();
+		if (const auto user = peer->asUser()) {
+			peerInfo.insert(u"first_name"_q, user->firstName);
+			peerInfo.insert(u"last_name"_q, user->lastName);
+			peerInfo.insert(u"username"_q, user->username());
+			peerInfo.insert(u"bot"_q, user->isBot());
+		} else {
+			peerInfo.insert(u"title"_q, peer->name());
+			peerInfo.insert(u"username"_q, peer->username());
+			peerInfo.insert(u"megagroup"_q, peer->isMegagroup());
+			peerInfo.insert(u"broadcast"_q, peer->isBroadcast());
+		}
+		command.insert(u"peer_info"_q, peerInfo);
+	} else {
+		command.insert(u"dialog_id"_q, 0);
+	}
+	if (message) {
+		command.insert(u"message_id"_q, qint64(message->id.bare));
+		const auto &orig = message->originalText();
+		command.insert(u"text"_q, orig.text);
+		command.insert(u"entities"_q, EntitiesToJson(orig.entities));
+		command.insert(u"out"_q, message->out());
+		command.insert(u"date"_q, qint64(message->date()));
+		if (const auto from = message->from()) {
+			const auto senderBare = from->isUser()
+				? qint64(peerToUser(from->id).bare)
+				: from->isChat()
+				? -qint64(peerToChat(from->id).bare)
+				: -qint64(peerToChannel(from->id).bare);
+			command.insert(u"sender_id"_q, senderBare);
+		}
+		if (const auto replyId = message->replyToId()) {
+			command.insert(u"reply_to"_q, qint64(replyId.bare));
+		}
+	}
 	Request(command, [](QJsonValue, QString error) {
 		if (!error.isEmpty()) {
 			Ui::Toast::Show(error);
@@ -1138,6 +1387,11 @@ void RunNextOutgoing() {
 				result.cancel = true;
 			} else if (action == u"modify"_q) {
 				result.text = reply->value(u"text"_q).toString(job->text);
+				if (reply->contains(u"entities"_q)) {
+					result.entities = EntitiesFromJson(
+						reply->value(u"entities"_q).toArray());
+					result.entitiesModified = true;
+				}
 			}
 		}
 		job->done(std::move(result));
@@ -1157,6 +1411,8 @@ void TransformOutgoing(
 		not_null<Main::Session*> session,
 		int64 peer,
 		const QString &text,
+		const EntitiesInText &entities,
+		int64 replyTo,
 		Fn<void(Outgoing)> done) {
 	auto &state = Instance();
 	if (text.isEmpty() || !state.ready || !state.process || !HasSendHooks()) {
@@ -1168,6 +1424,12 @@ void TransformOutgoing(
 	command.insert(u"account"_q, AccountIndex(&session->account()));
 	command.insert(u"peer"_q, QString::number(peer));
 	command.insert(u"text"_q, text);
+	if (replyTo > 0) {
+		command.insert(u"reply_to"_q, qint64(replyTo));
+	}
+	if (!entities.isEmpty()) {
+		command.insert(u"entities"_q, EntitiesToJson(entities));
+	}
 	Queue().jobs.push_back({
 		.command = std::move(command),
 		.text = text,

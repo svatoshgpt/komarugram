@@ -5022,10 +5022,20 @@ void ApiWrap::sendMessage(
 			? -int64(peerToChat(peer).bare)
 			: -(int64(1000000000000) + int64(peerToChannel(peer).bare));
 		const auto text = message.textWithTags.text;
+		const auto entities = TextUtilities::ConvertTextTagsToEntities(
+			message.textWithTags.tags);
+		const auto replyTo = message.action.replyTo.messageId
+			? int64(message.action.replyTo.messageId.msg.bare)
+			: int64(0);
 		const auto weak = base::make_weak(&session());
 		const auto finish = std::make_shared<Fn<void(bool)>>(std::move(finished));
-		KomaruPlugins::TransformOutgoing(&session(), marked, text, [=](
-				KomaruPlugins::Outgoing outgoing) {
+		KomaruPlugins::TransformOutgoing(
+				&session(),
+				marked,
+				text,
+				entities,
+				replyTo,
+				[=](KomaruPlugins::Outgoing outgoing) {
 			if (!weak || outgoing.cancel) {
 				if (const auto callback = base::take(*finish)) {
 					callback(false);
@@ -5033,7 +5043,13 @@ void ApiWrap::sendMessage(
 				return;
 			}
 			auto copy = message;
-			if (outgoing.text != text) {
+			if (outgoing.entitiesModified) {
+				copy.textWithTags = {
+					outgoing.text,
+					TextUtilities::ConvertEntitiesToTextTags(
+						outgoing.entities),
+				};
+			} else if (outgoing.text != text) {
 				copy.textWithTags = { outgoing.text, {} };
 			}
 			_sendHooksPassed = true;

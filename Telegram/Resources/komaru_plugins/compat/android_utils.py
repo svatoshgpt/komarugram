@@ -99,12 +99,30 @@ def dp(value) -> int:
         return 0
 
 
-def open_url(url, *args, **kwargs) -> bool:
-    import webbrowser
+def format_file_size(size, remove_zero=False, *args, **kwargs) -> str:
     try:
-        return bool(webbrowser.open(str(url)))
+        value = float(size)
     except Exception:
+        return "0 B"
+    units = ("B", "KB", "MB", "GB", "TB")
+    idx = 0
+    while abs(value) >= 1024.0 and idx < len(units) - 1:
+        value /= 1024.0
+        idx += 1
+    if idx == 0:
+        return f"{int(value)} {units[idx]}"
+    text = f"{value:.1f}"
+    if remove_zero and text.endswith(".0"):
+        text = text[:-2]
+    return f"{text} {units[idx]}"
+
+
+def open_url(url, *args, **kwargs) -> bool:
+    target = str(url or "").strip()
+    if not target:
         return False
+    protocol.event("open_url", url=target)
+    return True
 
 
 def get_last_fragment(*args, **kwargs):
@@ -117,10 +135,24 @@ def get_current_activity(*args, **kwargs):
     return Stub()
 
 
+class _DisplaySize:
+    x = 1920
+    y = 1080
+
+
 class _AndroidUtilities:
+    density = 1.0
+    displaySize = _DisplaySize()
+    statusBarHeight = 0
     dp = staticmethod(dp)
     copyToClipboard = staticmethod(copy_to_clipboard)
     runOnUIThread = staticmethod(run_on_ui_thread)
+    showToast = staticmethod(show_toast)
+    formatFileSize = staticmethod(format_file_size)
+
+    @staticmethod
+    def isTablet():
+        return True
 
     def __getattr__(self, name):
         from komaru_runtime.stubs import Stub
@@ -131,6 +163,28 @@ class _LocaleController:
     @staticmethod
     def getString(key, *args, **kwargs):
         return str(key)
+
+    @staticmethod
+    def formatString(key, *args, **kwargs):
+        if args:
+            try:
+                return str(key) % args
+            except Exception:
+                return " ".join([str(key)] + [str(a) for a in args])
+        return str(key)
+
+    @staticmethod
+    def formatPluralString(key, count, *args, **kwargs):
+        return f"{count} {key}"
+
+    @staticmethod
+    def getInstance():
+        return LocaleController
+
+    @staticmethod
+    def getCurrentLocale():
+        import locale
+        return locale.getlocale()[0] or "en"
 
     def __getattr__(self, name):
         from komaru_runtime.stubs import Stub

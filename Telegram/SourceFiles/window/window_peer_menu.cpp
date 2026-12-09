@@ -2086,6 +2086,11 @@ void Filler::fillProfileActions() {
 	addToggleTopicClosed();
 	AyuUi::AddOpenChannelAction(_peer, _controller, _addAction);
 	AyuUi::AddShadowBanAction(_peer, _addAction);
+	AyuUi::AddPluginsAction(
+		_peer,
+		_controller,
+		_addAction,
+		u"profile_action_menu"_q);
 	addViewDiscussion();
 	addDirectMessages();
 	addExportChat();
@@ -2101,6 +2106,7 @@ void Filler::fillProfileActions() {
 
 void Filler::fillRepliesActions() {
 	AyuUi::AddAyuGramActions(_peer, _thread, _controller, _addAction);
+	AyuUi::AddPluginsAction(_peer, _controller, _addAction);
 	if (_topic) {
 		addInfo();
 		AyuUi::AddJumpToBeginningAction(_peer, _thread, _controller, _addAction);

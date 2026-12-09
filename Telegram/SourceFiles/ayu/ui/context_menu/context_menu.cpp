@@ -327,7 +327,8 @@ void AddAyuGramActions(PeerData *peerData,
 
 void AddPluginsAction(PeerData *peerData,
 					  not_null<Window::SessionController*> sessionController,
-					  const Window::PeerMenuCallback &addCallback) {
+					  const Window::PeerMenuCallback &addCallback,
+					  const QString &menuType) {
 	if (!peerData) {
 		return;
 	}
@@ -341,7 +342,7 @@ void AddPluginsAction(PeerData *peerData,
 			continue;
 		}
 		for (const auto &item : plugin.menu) {
-			if (item.type == u"chat_action_menu"_q) {
+			if (item.type == menuType) {
 				entries.push_back({ plugin.id, item });
 			}
 		}
@@ -371,6 +372,55 @@ void AddPluginsAction(PeerData *peerData,
 					&st::menuIconCustomize);
 			}
 		},
+	});
+}
+
+void AddMessagePluginsAction(
+		not_null<Ui::PopupMenu*> menu,
+		HistoryItem *item) {
+	if (!item) {
+		return;
+	}
+	struct Entry {
+		QString plugin;
+		KomaruPlugins::PluginMenuItem item;
+	};
+	auto entries = std::vector<Entry>();
+	for (const auto &plugin : KomaruPlugins::Plugins()) {
+		if (!plugin.enabled || !plugin.loaded) {
+			continue;
+		}
+		for (const auto &menuItem : plugin.menu) {
+			if (menuItem.type == u"message_context_menu"_q) {
+				entries.push_back({ plugin.id, menuItem });
+			}
+		}
+	}
+	if (entries.empty()) {
+		return;
+	}
+	const auto session = &item->history()->session();
+	const auto fullId = item->fullId();
+	const auto fillSubmenu = [=](not_null<Ui::PopupMenu*> submenu) {
+		for (const auto &entry : entries) {
+			const auto plugin = entry.plugin;
+			const auto id = entry.item.id;
+			submenu->addAction(entry.item.text, [=] {
+				if (const auto current = session->data().message(fullId)) {
+					KomaruPlugins::ClickMenuItem(
+						session,
+						plugin,
+						id,
+						current->history()->peer.get(),
+						current);
+				}
+			}, &st::menuIconCustomize);
+		}
+	};
+	menu->addAction(Ui::Menu::MenuCallback::Args{
+		.text = tr::ayu_PluginsTitle(tr::now),
+		.icon = &st::ayuPluginsIcon,
+		.fillSubmenu = fillSubmenu,
 	});
 }
 

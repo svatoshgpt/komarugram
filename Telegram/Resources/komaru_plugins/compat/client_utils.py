@@ -106,16 +106,26 @@ def send_message(params: dict, parse_mode: Optional[str] = None, account: Option
     peer = params.get("peer")
     text = params.get("message") or params.get("caption") or ""
     path = params.get("path")
-    reply_to = _extract_reply_id(params.get("replyToMsg"))
+    reply_to = _extract_reply_id(params.get("replyToMsg")) or _extract_reply_id(params.get("replyToTopMsg"))
     schedule = params.get("scheduleDate")
     silent = params.get("notify") is False
     spoiler = bool(params.get("hasMediaSpoilers", False))
+    no_webpage = bool(params.get("noWebpage", False))
+    raw_entities = params.get("entities")
     mode = _parse_mode(parse_mode)
     index = _account(account)
 
     async def send():
+        from komaru_runtime import tl_bridge
         client = await context.manager().accounts.telethon(index)
         kwargs = {"reply_to": reply_to, "parse_mode": mode, "silent": silent}
+        if no_webpage:
+            kwargs["link_preview"] = False
+        if raw_entities:
+            converted = tl_bridge.to_telethon_entities(raw_entities)
+            if converted:
+                kwargs["formatting_entities"] = converted
+                kwargs.pop("parse_mode", None)
         if schedule:
             import datetime
             kwargs["schedule"] = datetime.datetime.fromtimestamp(schedule)
@@ -392,23 +402,42 @@ class _DesktopUserConfig:
     def __init__(self, account: int):
         self._account = account
 
-    def getClientUserId(self) -> int:
+    def _entry(self):
         manager = context.manager()
         if manager is None:
-            return 0
+            return {}
         try:
-            info = manager.accounts.info(self._account)
-            if info and getattr(info, "user_id", 0):
-                return int(info.user_id)
+            _, entry = manager.accounts.account(self._account)
+            return entry or {}
         except Exception:
-            pass
-        return 0
+            return {}
+
+    def getClientUserId(self) -> int:
+        try:
+            return int(self._entry().get("user_id") or 0)
+        except Exception:
+            return 0
 
     def isClientActivated(self) -> bool:
         return self.getClientUserId() != 0
 
     def isPremium(self) -> bool:
-        return False
+        return bool(self._entry().get("premium", False))
+
+    def getCurrentUser(self):
+        from komaru_runtime.tl_bridge import TLRPC
+        entry = self._entry()
+        uid = self.getClientUserId()
+        return TLRPC.TL_user(
+            id=uid,
+            first_name=entry.get("first_name", ""),
+            last_name=entry.get("last_name", ""),
+            username=entry.get("username", ""),
+            phone=entry.get("phone", ""),
+            premium=bool(entry.get("premium", False)),
+            bot=False,
+            self=True,
+        )
 
     def __getattr__(self, name):
         from komaru_runtime.stubs import Stub
@@ -423,12 +452,16 @@ get_last_fragment = _stub
 get_account_instance = _stub
 
 
-def get_messages_controller(*args, **kwargs):
+def get_messages_controller(account: Optional[int] = None, *args, **kwargs):
     from komaru_runtime import tl_bridge
-    return tl_bridge.MessagesController()
+    return tl_bridge.MessagesController(_account(account))
 
 
-get_contacts_controller = _stub
+def get_contacts_controller(account: Optional[int] = None, *args, **kwargs):
+    from org.telegram.messenger import ContactsController
+    return ContactsController(_account(account))
+
+
 get_media_data_controller = _stub
 
 
@@ -440,7 +473,11 @@ def get_connections_manager(*args, **kwargs):
 get_location_controller = _stub
 get_notifications_controller = _stub
 get_messages_storage = _stub
-get_send_messages_helper = _stub
+
+
+def get_send_messages_helper(account: Optional[int] = None, *args, **kwargs):
+    from org.telegram.messenger import SendMessagesHelper
+    return SendMessagesHelper(_account(account))
 get_file_loader = _stub
 get_secret_chat_helper = _stub
 get_download_controller = _stub

@@ -26,11 +26,14 @@ void AddAyuGramActions(PeerData *peerData,
 							   not_null<Window::SessionController*> sessionController,
 							   const Window::PeerMenuCallback &addCallback);
 
-// The Plugins submenu: chat menu items of enabled plugins and a way to
-// the plugins screen.
+// The Plugins submenu: chat/profile menu items of enabled plugins.
 void AddPluginsAction(PeerData *peerData,
 					  not_null<Window::SessionController*> sessionController,
-					  const Window::PeerMenuCallback &addCallback);
+					  const Window::PeerMenuCallback &addCallback,
+					  const QString &menuType = u"chat_action_menu"_q);
+
+// Message context menu items added by enabled plugins.
+void AddMessagePluginsAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item);
 
 void AddJumpToBeginningAction(PeerData *peerData,
 							  Data::Thread *thread,

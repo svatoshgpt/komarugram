@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_main_menu.h"
 
+#include "ayu/features/plugins/komaru_plugins.h"
+
 #include "ayu/ui/settings/settings_plugins.h"
 
 #include "api/api_news_feed.h"
@@ -969,6 +971,30 @@ void MainMenu::setupMenu() {
 					{ 0, st::mainMenuSkip, 0, st::mainMenuSkip });
 			}
 			separatorPending = false;
+		}
+		for (const auto &plugin : KomaruPlugins::Plugins()) {
+			if (!plugin.enabled || !plugin.loaded) {
+				continue;
+			}
+			for (const auto &item : plugin.menu) {
+				if (item.type != u"drawer_menu"_q
+					&& item.type != u"main_menu"_q) {
+					continue;
+				}
+				const auto pluginId = plugin.id;
+				const auto itemId = item.id;
+				addAction(
+					rpl::single(item.text),
+					{ &st::menuIconCustomize }
+				)->setClickedCallback([=] {
+					controller->window().hideSettingsAndLayer();
+					KomaruPlugins::ClickMenuItem(
+						&controller->session(),
+						pluginId,
+						itemId,
+						nullptr);
+				});
+			}
 		}
 	} else {
 		addAction(

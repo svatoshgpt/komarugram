@@ -23,7 +23,9 @@
     <file alias="compat/markdown_utils.py">../komaru_plugins/compat/markdown_utils.py</file>
     <file alias="compat/org/__init__.py">../komaru_plugins/compat/org/__init__.py</file>
     <file alias="compat/org/telegram/__init__.py">../komaru_plugins/compat/org/telegram/__init__.py</file>
+    <file alias="compat/org/telegram/messenger/__init__.py">../komaru_plugins/compat/org/telegram/messenger/__init__.py</file>
     <file alias="compat/org/telegram/tgnet/__init__.py">../komaru_plugins/compat/org/telegram/tgnet/__init__.py</file>
+    <file alias="compat/org/telegram/ui/__init__.py">../komaru_plugins/compat/org/telegram/ui/__init__.py</file>
     <file alias="compat/plugin_settings.py">../komaru_plugins/compat/plugin_settings.py</file>
     <file alias="compat/komaru.py">../komaru_plugins/compat/komaru.py</file>
     <file alias="compat/ui/__init__.py">../komaru_plugins/compat/ui/__init__.py</file>
