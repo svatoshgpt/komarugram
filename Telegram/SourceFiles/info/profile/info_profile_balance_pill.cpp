@@ -34,11 +34,17 @@ namespace {
 }
 
 [[nodiscard]] Wallet::AmountParts BalanceParts(int64 balance) {
+	auto fraction = (balance % Ui::kNanosInOne)
+		? Wallet::GramMinorPart(balance)
+		: QString();
+	// Show at most 2 decimal digits in the profile pill (e.g. 0,00 or 4,57);
+	// full precision stays inside the Wallet app.
+	if (fraction.size() > 3) {
+		fraction = fraction.left(3);
+	}
 	return {
 		.whole = Ui::FormatTonAmount(balance).wholeString,
-		.fraction = (balance % Ui::kNanosInOne)
-			? Wallet::GramMinorPart(balance)
-			: QString(),
+		.fraction = std::move(fraction),
 	};
 }
 
