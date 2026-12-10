@@ -14,6 +14,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/facade.h"
 #include "platform/platform_specific.h"
 
+#include <QtCore/QThread>
+
 namespace {
 
 constexpr auto kLogPartMinutes = 15;
@@ -174,9 +176,19 @@ private:
 				const auto targetName = _logsFilePath(type, postfix);
 
 				auto target = QFile(targetName);
-				if (target.exists() && !target.remove()) {
-					LOG(("Could not delete '%1' file to start new logging: %2").arg(targetName, target.errorString()));
-					return false;
+				if (target.exists()) {
+					auto removed = false;
+					for (auto attempt = 0; attempt != 20; ++attempt) {
+						if (!target.exists() || target.remove()) {
+							removed = true;
+							break;
+						}
+						QThread::msleep(100);
+					}
+					if (!removed) {
+						LOG(("Could not delete '%1' file to start new logging: %2, continuing with '%3'").arg(targetName, target.errorString(), startName));
+						return true;
+					}
 				}
 
 				files[type]->close();
@@ -187,9 +199,18 @@ private:
 				};
 
 				auto source = QFile(startName);
-				if (!source.rename(targetName)) {
+				auto renamed = false;
+				for (auto attempt = 0; attempt != 5; ++attempt) {
+					if (source.rename(targetName)) {
+						renamed = true;
+						break;
+					}
+					QThread::msleep(50);
+				}
+				if (!renamed) {
 					if (reopenStart(startName)) {
-						LOG(("Could not rename '%1' to '%2' to start new logging: %3").arg(startName, targetName, source.errorString()));
+						LOG(("Could not rename '%1' to '%2' to start new logging: %3, continuing with '%1'").arg(startName, targetName, source.errorString()));
+						return true;
 					}
 					return false;
 				}
