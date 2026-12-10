@@ -895,7 +895,7 @@ void Manager::process() {
 	_timer.stop();
 	_processingInThread = thread();
 
-	bool checkAllReaders = false;
+	bool hasDetachedReaders = false;
 	auto ms = crl::now(), minms = ms + 86400 * crl::time(1000);
 	{
 		QMutexLocker lock(&_readerPointersMutex);
@@ -926,7 +926,24 @@ void Manager::process() {
 				it->storeRelease(0);
 			}
 		}
-		checkAllReaders = (_readers.size() > livePrivates);
+		hasDetachedReaders = (_readers.size() > livePrivates);
+	}
+
+	if (hasDetachedReaders) {
+		for (auto i = _readers.begin(); i != _readers.end();) {
+			const auto reader = i.key();
+			const auto detached = [&] {
+				QMutexLocker lock(&_readerPointersMutex);
+				return constUnsafeFindReaderPointer(reader)
+					== _readerPointers.cend();
+			}();
+			if (detached) {
+				deletePrivate(reader);
+				i = _readers.erase(i);
+			} else {
+				++i;
+			}
+		}
 	}
 
 	for (auto i = _readers.begin(), e = _readers.end(); i != e;) {
@@ -947,14 +964,6 @@ void Manager::process() {
 				i.value() = reader->_nextFrameWhen;
 			} else {
 				i.value() = (ms + 86400 * 1000ULL);
-			}
-		} else if (checkAllReaders) {
-			QMutexLocker lock(&_readerPointersMutex);
-			auto it = constUnsafeFindReaderPointer(reader);
-			if (it == _readerPointers.cend()) {
-				deletePrivate(reader);
-				i = _readers.erase(i);
-				continue;
 			}
 		}
 		if (!reader->_autoPausedGif && i.value() < minms) {

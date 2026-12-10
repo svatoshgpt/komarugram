@@ -144,6 +144,8 @@ private:
 
 	void setupSearch();
 	void clearHeavyData();
+	void unloadInvisibleItems(const QRect &clip);
+	[[nodiscard]] QRect visibleItemsRect() const;
 	void cancelGifsSearch();
 	void switchToSavedGifs();
 	void refreshSavedGifs();

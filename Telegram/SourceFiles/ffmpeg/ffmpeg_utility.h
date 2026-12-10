@@ -176,6 +176,7 @@ struct CodecDescriptor {
 	AVRational timeBase = {};
 	bool hwAllowed = false;
 	int64_t videoMaxArea = 0;
+	int threadCount = 0;
 };
 [[nodiscard]] CodecPointer MakeCodecPointer(CodecDescriptor descriptor);
 

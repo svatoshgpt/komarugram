@@ -339,6 +339,7 @@ bool FFMpegReaderImplementation::start(Mode mode, crl::time &positionMs) {
 		_hasAudioStream = (audioStreamId >= 0);
 	}
 
+	const auto threadCount = (_mode == Mode::Silent) ? 1 : 0;
 	const auto *codecpar = _fmtContext->streams[_streamId]->codecpar;
 	const auto hasAlphaFormat = (codecpar->format == AV_PIX_FMT_YUVA420P)
 		|| (codecpar->format == AV_PIX_FMT_RGBA)
@@ -354,6 +355,7 @@ bool FFMpegReaderImplementation::start(Mode mode, crl::time &positionMs) {
 			.timeBase = _fmtContext->streams[_streamId]->time_base,
 			.hwAllowed = true,
 			.videoMaxArea = MaxAreaForMode(_mode),
+			.threadCount = threadCount,
 		})) {
 			_codecContext = hw.release();
 		}
@@ -369,6 +371,9 @@ bool FFMpegReaderImplementation::start(Mode mode, crl::time &positionMs) {
 			return false;
 		}
 		_codecContext->pkt_timebase = _fmtContext->streams[_streamId]->time_base;
+		if (threadCount > 0) {
+			_codecContext->thread_count = threadCount;
+		}
 		av_opt_set_int(_codecContext, "refcounted_frames", 1, 0);
 
 		const auto codec = FFmpeg::FindDecoder(_codecContext);

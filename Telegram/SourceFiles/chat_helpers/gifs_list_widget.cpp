@@ -263,10 +263,13 @@ std::vector<StickerIcon> GifsListWidget::fillIcons() {
 void GifsListWidget::visibleTopBottomUpdated(
 		int visibleTop,
 		int visibleBottom) {
-	const auto top = getVisibleTop();
+	const auto previous = visibleItemsRect();
 	Inner::visibleTopBottomUpdated(visibleTop, visibleBottom);
-	if (top != getVisibleTop()) {
-		_lastScrolledAt = crl::now();
+	if (previous != visibleItemsRect()) {
+		unloadInvisibleItems(previous);
+		if (previous.y() != getVisibleTop()) {
+			_lastScrolledAt = crl::now();
+		}
 		update();
 	}
 	checkLoadMore();
@@ -280,7 +283,9 @@ void GifsListWidget::checkLoadMore() {
 }
 
 int GifsListWidget::countDesiredHeight(int newWidth) {
-	return _mosaic.countDesiredHeight(newWidth);
+	const auto height = _mosaic.countDesiredHeight(newWidth);
+	unloadInvisibleItems(QRect(0, 0, newWidth, height));
+	return height;
 }
 
 GifsListWidget::~GifsListWidget() {
@@ -375,11 +380,19 @@ void GifsListWidget::paintInlineItems(Painter &p, QRect clip) {
 		p.drawText(QRect(0, 0, width(), (height() / 3) * 2 + st::normalFont->height), text, style::al_center);
 		return;
 	}
+	clip = clip.intersected(visibleItemsRect());
+	if (clip.isEmpty()) {
+		return;
+	}
 	const auto gifPaused = paused();
 	using namespace InlineBots::Layout;
 	PaintContext context(crl::now(), false, gifPaused, false);
 
 	auto paintItem = [&](not_null<const ItemBase*> item, QPoint point) {
+		const auto rect = QRect(point, QSize(item->width(), item->height()));
+		if (!clip.intersects(rect)) {
+			return;
+		}
 		p.translate(point.x(), point.y());
 		item->paint(
 			p,
@@ -646,6 +659,27 @@ void GifsListWidget::clearHeavyData() {
 	}
 }
 
+void GifsListWidget::unloadInvisibleItems(const QRect &clip) {
+	if (clip.isEmpty()) {
+		return;
+	}
+	const auto visible = visibleItemsRect();
+	_mosaic.paint([&](not_null<LayoutItem*> item, QPoint point) {
+		const auto rect = QRect(point, QSize(item->width(), item->height()));
+		if (!visible.intersects(rect)) {
+			item->unloadHeavyPart();
+		}
+	}, clip);
+}
+
+QRect GifsListWidget::visibleItemsRect() const {
+	const auto top = getVisibleTop();
+	const auto height = getVisibleBottom() - top;
+	return (height > 0 && width() > 0)
+		? QRect(0, top, width(), height)
+		: QRect();
+}
+
 void GifsListWidget::refreshSavedGifs() {
 	_refreshDelayed = false;
 	if (_section == Section::Gifs) {
@@ -841,19 +875,10 @@ void GifsListWidget::inlineItemRepaint(
 
 bool GifsListWidget::inlineItemVisible(
 		const InlineBots::Layout::ItemBase *layout) {
-	auto position = layout->position();
-	if (position < 0 || !isVisible()) {
-		return false;
-	}
-
-	const auto &[row, column] = Layout::IndexToPosition(position);
-	auto top = 0;
-	for (auto i = 0; i != row; ++i) {
-		top += _mosaic.rowHeightAt(i);
-	}
-
-	return (top < getVisibleBottom())
-		&& (top + _mosaic.itemAt(row, column)->height() > getVisibleTop());
+	const auto position = layout->position();
+	return (position >= 0)
+		&& isVisible()
+		&& visibleItemsRect().intersects(_mosaic.findRect(position));
 }
 
 Data::FileOrigin GifsListWidget::inlineItemFileOrigin() {
