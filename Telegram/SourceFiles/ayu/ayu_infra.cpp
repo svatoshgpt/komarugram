@@ -11,6 +11,7 @@
 #include "ayu/ayu_ui_settings.h"
 #include "ayu/ayu_worker.h"
 #include "ayu/features/komaru/komaru_badges.h"
+#include "ayu/features/komaru/komaru_ws_proxy.h"
 #include "ayu/features/komaru/now_playing.h"
 #include "ayu/features/plugins/komaru_plugins.h"
 #include "ayu/data/ayu_database.h"
@@ -96,6 +97,7 @@ void init() {
 	initWorker();
 	initRCManager();
 	KomaruBadges::Start();
+	KomaruWsProxy::Start();
 	KomaruNowPlaying::Start();
 	KomaruPlugins::Start();
 	KomaruAutoscroll::Install();

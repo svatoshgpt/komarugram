@@ -344,7 +344,7 @@ bool FFMpegReaderImplementation::start(Mode mode, crl::time &positionMs) {
 		|| (codecpar->format == AV_PIX_FMT_RGBA)
 		|| (codecpar->format == AV_PIX_FMT_BGRA);
 	const auto largeEnoughForHw = (int64(codecpar->width) * codecpar->height)
-		>= (480 * 360);
+		>= (640 * 480);
 	if (_mode != Mode::Inspecting
 		&& !hasAlphaFormat
 		&& largeEnoughForHw

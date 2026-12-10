@@ -634,10 +634,12 @@ int PeerBadge::drawExteraOfficial(Painter &p, const Descriptor &descriptor) {
 	const auto iconw = descriptor.exteraOfficial->width();
 	const auto rectForName = descriptor.rectForName;
 	const auto nameWidth = descriptor.nameWidth;
+	const auto top = rectForName.y()
+		+ (rectForName.height() - descriptor.exteraOfficial->height()) / 2;
 	descriptor.exteraOfficial->paint(
 		p,
 		rectForName.x() + qMin(nameWidth, rectForName.width() - iconw),
-		rectForName.y(),
+		top,
 		descriptor.outerWidth);
 	return iconw;
 }
@@ -646,10 +648,12 @@ int PeerBadge::drawExteraSupporter(Painter &p, const Descriptor &descriptor) {
 	const auto iconw = descriptor.exteraSupporter->width();
 	const auto rectForName = descriptor.rectForName;
 	const auto nameWidth = descriptor.nameWidth;
+	const auto top = rectForName.y()
+		+ (rectForName.height() - descriptor.exteraSupporter->height()) / 2;
 	descriptor.exteraSupporter->paint(
 		p,
 		rectForName.x() + qMin(nameWidth, rectForName.width() - iconw),
-		rectForName.y(),
+		top,
 		descriptor.outerWidth);
 	return iconw;
 }
@@ -663,6 +667,8 @@ int PeerBadge::drawKomaru(
 	const auto rectForName = descriptor.rectForName;
 	const auto left = rectForName.x()
 		+ std::min(descriptor.nameWidth, rectForName.width() - iconw);
+	const auto top = rectForName.y()
+		+ (rectForName.height() - icon->height()) / 2;
 	const auto now = descriptor.now ? descriptor.now : crl::now();
 	const auto animated = !descriptor.paused && KomaruBadges::Animated();
 	if (animated && !_komaruAnimation) {
@@ -676,7 +682,7 @@ int PeerBadge::drawKomaru(
 	const auto playing = animated && (now < playedTill);
 	KomaruBadges::Paint(
 		p,
-		QRect(left, rectForName.y(), iconw, icon->height()),
+		QRect(left, top, iconw, icon->height()),
 		entry,
 		std::min(now, playedTill),
 		(*descriptor.premiumFg)->c);

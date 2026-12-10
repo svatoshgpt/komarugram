@@ -5,6 +5,9 @@
 
 namespace KomaruWsProxy {
 
+// Restores the built-in WebSocket proxy on startup if it was active.
+void Start();
+
 // True when the active proxy is the built-in tg-ws-proxy instance.
 [[nodiscard]] bool IsActive();
 [[nodiscard]] bool IsConnecting();

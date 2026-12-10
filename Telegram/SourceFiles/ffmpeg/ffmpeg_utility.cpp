@@ -244,16 +244,34 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 		return false;
 	}
 
+	// Share a single AVHWDeviceContext per hardware backend across decoders.
+	// Creating a new D3D11VA device per video/GIF allocates a fresh 150-300 MB
+	// NVIDIA/AMD driver heap each time and causes severe working-set bloat.
+	static auto SharedMutex = std::mutex();
+	static auto SharedDevices = std::map<AVHWDeviceType, AVBufferRef*>();
 	auto hwDeviceContext = (AVBufferRef*)nullptr;
-	AvErrorWrap error = av_hwdevice_ctx_create(
-		&hwDeviceContext,
-		type,
-		nullptr,
-		nullptr,
-		0);
-	if (error || !hwDeviceContext) {
+	{
+		auto lock = std::lock_guard<std::mutex>(SharedMutex);
+		if (const auto it = SharedDevices.find(type);
+			it != SharedDevices.end() && it->second) {
+			hwDeviceContext = av_buffer_ref(it->second);
+		} else {
+			AvErrorWrap error = av_hwdevice_ctx_create(
+				&hwDeviceContext,
+				type,
+				nullptr,
+				nullptr,
+				0);
+			if (error || !hwDeviceContext) {
+				KomaruModule::Api().hwBudgetRelease(key);
+				LogError(u"av_hwdevice_ctx_create"_q, error);
+				return false;
+			}
+			SharedDevices[type] = av_buffer_ref(hwDeviceContext);
+		}
+	}
+	if (!hwDeviceContext) {
 		KomaruModule::Api().hwBudgetRelease(key);
-		LogError(u"av_hwdevice_ctx_create"_q, error);
 		return false;
 	}
 	DEBUG_LOG(("Video Info: "
@@ -268,6 +286,7 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 	av_buffer_unref(&hwDeviceContext);
 
 	context->hw_device_ctx = parent->hw_device_ctx;
+	context->extra_hw_frames = 2;
 	return true;
 }
 

@@ -57,6 +57,7 @@ void PaintKomaruFaces(
 		int left,
 		int height,
 		int faceSize,
+		int gap,
 		QColor themeColor) {
 	const auto now = crl::now();
 	const auto top = (height - faceSize) / 2;
@@ -69,7 +70,7 @@ void PaintKomaruFaces(
 				now,
 				themeColor);
 		}
-		left += faceSize;
+		left += faceSize + gap;
 	};
 	if (content.komaruDeveloper) {
 		paint(KomaruBadges::Developer(content.komaruPeer));
@@ -163,7 +164,11 @@ void Badge::setContent(Content content) {
 	const auto faces = _content;
 	const auto faceSize = Data::FrameSizeFromTag(sizeTag())
 		/ style::DevicePixelRatio();
-	const auto facesOnlyWidth = KomaruFacesCount(_content) * faceSize;
+	const auto faceGap = st::lineWidth * 2;
+	const auto facesCount = KomaruFacesCount(_content);
+	const auto facesOnlyWidth = facesCount
+		? (facesCount * faceSize + facesCount * faceGap)
+		: 0;
 	if (!_content.komaruStatuses.empty()) {
 		_komaruStatusWidth = faceSize;
 		_komaruStatusesWidth = _komaruStatusWidth
@@ -187,7 +192,7 @@ void Badge::setContent(Content content) {
 			int left,
 			int height,
 			QColor themeColor) {
-		PaintKomaruFaces(p, faces, left, height, faceSize, themeColor);
+		PaintKomaruFaces(p, faces, left, height, faceSize, faceGap, themeColor);
 		auto x = left + facesOnlyWidth;
 		for (const auto &emoji : _komaruStatuses) {
 			emoji->paint(p, {
@@ -263,7 +268,7 @@ void Badge::setContent(Content content) {
 				auto args = Ui::Text::CustomEmoji::Context{
 					.textColor = style.premiumFg->c,
 					.now = crl::now(),
-					.position = QPoint(prefix, 0),
+					.position = QPoint(prefix, (check->height() - emoji) / 2),
 					.paused = ((_animationPaused && _animationPaused())
 						|| On(PowerSaving::kEmojiStatus)),
 				};
@@ -275,29 +280,30 @@ void Badge::setContent(Content content) {
 			}
 			if (icon) {
 				auto p = Painter(check);
+				const auto iconTop = (check->height() - icon->height()) / 2;
 				if (_overrideSt && !iconForeground) {
 					icon->paint(
 						p,
 						prefix + emoji,
-						0,
+						iconTop,
 						check->width(),
 						_overrideSt->premiumFg->c);
 				} else {
-					icon->paint(p, prefix + emoji, 0, check->width());
+					icon->paint(p, prefix + emoji, iconTop, check->width());
 				}
 				if (iconForeground) {
 					if (_overrideSt) {
 						iconForeground->paint(
 							p,
 							prefix + emoji,
-							0,
+							iconTop,
 							check->width(),
 							_overrideSt->premiumFg->c);
 					} else {
 						iconForeground->paint(
 							p,
 							prefix + emoji,
-							0,
+							iconTop,
 							check->width());
 					}
 				}
@@ -426,8 +432,8 @@ Badge::Content Badge::clickedContent() const {
 	if (!_view || (!faces && !status)) {
 		return result;
 	}
-	const auto faceWidth = Data::FrameSizeFromTag(sizeTag())
-		/ style::DevicePixelRatio();
+	const auto faceWidth = (Data::FrameSizeFromTag(sizeTag())
+		/ style::DevicePixelRatio()) + st::lineWidth * 2;
 	const auto skip = (result.badge == BadgeType::ExteraCustom)
 		? 0
 		: st::infoVerifiedCheckPosition.x();

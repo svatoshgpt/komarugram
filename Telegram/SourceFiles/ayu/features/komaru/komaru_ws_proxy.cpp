@@ -54,6 +54,7 @@ struct EndpointConfig {
 	QString wsDomainSuffix = u"web.telegram.org"_q;
 	QString wsPrefix = u"kws"_q;
 	QString mediaSuffix = u"-1"_q;
+	bool enabled = false;
 	crl::time lastSynced = 0;
 	bool loaded = false;
 	bool syncing = false;
@@ -91,6 +92,7 @@ void LoadConfigIfNeeded() {
 	if (const auto v = root.value(u"mediaSuffix"_q).toString(); !v.isEmpty()) {
 		cfg.mediaSuffix = v;
 	}
+	cfg.enabled = root.value(u"enabled"_q).toBool(false);
 }
 
 void SaveConfig() {
@@ -105,6 +107,7 @@ void SaveConfig() {
 		{ u"wsDomainSuffix"_q, cfg.wsDomainSuffix },
 		{ u"wsPrefix"_q, cfg.wsPrefix },
 		{ u"mediaSuffix"_q, cfg.mediaSuffix },
+		{ u"enabled"_q, cfg.enabled },
 	};
 	file.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
 }
@@ -532,6 +535,19 @@ QNetworkAccessManager &Network() {
 
 } // namespace
 
+void Start() {
+	LoadConfigIfNeeded();
+	const auto &proxySettings = Core::App().settings().proxy();
+	const auto &selected = proxySettings.selected();
+	const auto legacyWsSelected = proxySettings.isEnabled()
+		&& (selected.type == MTP::ProxyData::Type::Mtproto)
+		&& (selected.host == u"127.0.0.1"_q)
+		&& !ranges::contains(proxySettings.list(), selected);
+	if (Config().enabled || legacyWsSelected) {
+		Enable();
+	}
+}
+
 bool IsActive() {
 	const auto &state = Instance();
 	if (!state.server || !state.port || state.host.isEmpty()) {
@@ -584,6 +600,10 @@ void Enable(Fn<void(QString error)> done) {
 	proxy.port = state.port;
 	proxy.password = u"dd"_q + QString::fromLatin1(state.secret16.toHex());
 
+	LoadConfigIfNeeded();
+	Config().enabled = true;
+	SaveConfig();
+
 	Core::App().setCurrentProxy(
 		proxy,
 		MTP::ProxyData::Settings::Enabled);
@@ -595,6 +615,11 @@ void Enable(Fn<void(QString error)> done) {
 }
 
 void Disable() {
+	LoadConfigIfNeeded();
+	if (Config().enabled) {
+		Config().enabled = false;
+		SaveConfig();
+	}
 	auto &state = Instance();
 	if (!state.server && !state.port) {
 		return;

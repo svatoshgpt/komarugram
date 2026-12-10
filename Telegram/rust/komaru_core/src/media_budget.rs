@@ -8,14 +8,14 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 /// Maximum number of concurrent hardware-accelerated video decoders.
-pub const MAX_HW_DECODERS: usize = 3;
+pub const MAX_HW_DECODERS: usize = 2;
 
-/// Hard cap on estimated memory used by all active hardware decoders (256 MiB).
-pub const MAX_HW_RAM_BYTES: u64 = 256 * 1024 * 1024;
+/// Hard cap on estimated memory used by all active hardware decoders (160 MiB).
+pub const MAX_HW_RAM_BYTES: u64 = 160 * 1024 * 1024;
 
-/// Minimum frame pixel area eligible for GPU decoding (480x360).
+/// Minimum frame pixel area eligible for GPU decoding (640x480).
 /// Smaller GIFs, stickers, and video avatars are cheaper on CPU (~2 MiB vs ~80 MiB).
-pub const MIN_HW_PIXELS: u64 = 480 * 360;
+pub const MIN_HW_PIXELS: u64 = 640 * 480;
 
 /// Minimum per-decoder memory estimate (D3D11VA device + surface pool overhead).
 const MIN_DECODER_BYTES: u64 = 32 * 1024 * 1024;
@@ -111,12 +111,11 @@ mod tests {
     fn skips_small_clips_and_caps_concurrency() {
         // Use distinct high keys so parallel tests don't collide.
         let base = 0x1000_0000usize;
-        assert!(!acquire(base + 1, 320, 240));
+        assert!(!acquire(base + 1, 480, 360));
         assert!(acquire(base + 2, 1280, 720));
         assert!(acquire(base + 3, 1280, 720));
-        assert!(acquire(base + 4, 1280, 720));
-        // 4th concurrent decoder must be rejected.
-        assert!(!acquire(base + 5, 1280, 720));
+        // 3rd concurrent decoder must be rejected.
+        assert!(!acquire(base + 4, 1280, 720));
         release(base + 2);
         assert!(acquire(base + 5, 1280, 720));
         release(base + 3);
