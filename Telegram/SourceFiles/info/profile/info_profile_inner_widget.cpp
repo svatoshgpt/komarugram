@@ -360,7 +360,7 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 	) | rpl::on_next([=] {
 		applyProfileColors();
 	}, button->lifetime());
-	const auto savedMusicChanged = rpl::single(
+	auto savedMusicChanged = rpl::single(
 		rpl::empty
 	) | rpl::then(
 		user->owner().savedMusic().changed(
