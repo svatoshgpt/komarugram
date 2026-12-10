@@ -1986,7 +1986,7 @@ version: 6
 """)
 
 # The pinned wallet-engine uses a yanked Serde release. Apply our dependency-only backport.
-walletEngineSerdePatch = os.path.join(scriptPath, 'wallet-engine-serde.patch').replace('\\', '/')
+walletEngineSerdePatch = os.path.join(scriptPath, 'wallet-engine-serde.diff').replace('\\', '/')
 stage('wallet-engine', """
 version: 6
 depends:patches/wallet-engine.patch
