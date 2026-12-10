@@ -454,7 +454,11 @@ void AyuMusicButton::setMeta(const QString &album, const QString &platform) {
 }
 
 void AyuMusicButton::setExternalCover(QImage image) {
-	_externalCover = std::move(image);
+	if (image.isNull()) {
+		_externalCover = std::nullopt;
+	} else {
+		_externalCover = std::move(image);
+	}
 }
 
 void AyuMusicButton::setPlayClickedCallback(Fn<void()> callback) {
@@ -486,6 +490,7 @@ QRectF AyuMusicButton::playButtonRect() const {
 }
 
 void AyuMusicButton::downloadAndMakeCover(FullMsgId msgId) {
+	_thumbnailLifetime.destroy();
 	if (_mediaView
 		&& (_mediaView->owner()->isSongWithCover()
 			|| _mediaView->owner()->hasThumbnail())
@@ -501,7 +506,7 @@ void AyuMusicButton::downloadAndMakeCover(FullMsgId msgId) {
 				return false;
 			}
 			return true;
-		}) | rpl::start(lifetime());
+		}) | rpl::start(_thumbnailLifetime);
 	}
 
 	makeCover();
@@ -509,6 +514,7 @@ void AyuMusicButton::downloadAndMakeCover(FullMsgId msgId) {
 
 void AyuMusicButton::makeCover() {
 	const auto weak = base::make_weak(this);
+	const auto generation = ++_coverGeneration;
 	crl::async(
 		[=, mediaView = _mediaView, performerText = _performerText, titleText = _titleText, overrideBg = _overrideBg, external = _externalCover, themeColors = _themeColors, nowPlayingCard = _nowPlayingCard]()
 		{
@@ -561,10 +567,10 @@ void AyuMusicButton::makeCover() {
 				}
 			}
 
-			crl::on_main([weak, cover = std::move(cover), bgColor, accentColor, overrideBg, adaptiveColor]() mutable
+			crl::on_main([weak, generation, cover = std::move(cover), bgColor, accentColor, overrideBg, adaptiveColor]() mutable
 			{
 				const auto strong = weak.get();
-				if (!strong) {
+				if (!strong || strong->_coverGeneration != generation) {
 					return;
 				}
 

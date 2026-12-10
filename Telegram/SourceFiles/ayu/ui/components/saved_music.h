@@ -85,6 +85,8 @@ private:
 	bool _nowPlayingCard = false;
 	Fn<void()> _playHandler;
 	QPoint _lastPressPos;
+	uint64 _coverGeneration = 0;
+	rpl::lifetime _thumbnailLifetime;
 
 };
 

@@ -360,19 +360,47 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 	) | rpl::on_next([=] {
 		applyProfileColors();
 	}, button->lifetime());
+	const auto savedMusicChanged = rpl::single(
+		rpl::empty
+	) | rpl::then(
+		user->owner().savedMusic().changed(
+		) | rpl::filter([=](PeerId id) {
+			return id == user->id;
+		}) | rpl::to_empty
+	);
 	rpl::combine(
 		track->value(),
-		std::move(covers)
-	) | rpl::filter([](const NowPlayingTrack &track, const QImage &) {
+		std::move(covers),
+		std::move(savedMusicChanged)
+	) | rpl::filter([](
+			const NowPlayingTrack &track,
+			const QImage &,
+			rpl::empty_value) {
 		return track.has_value();
-	}) | rpl::on_next([=](const NowPlayingTrack &track, QImage cover) {
+	}) | rpl::on_next([=](
+			const NowPlayingTrack &track,
+			QImage cover,
+			rpl::empty_value) {
 		*url = track->url;
 		std::shared_ptr<Data::DocumentMedia> mediaView;
 		FullMsgId msgId;
 		if (track->platform == u"TELEGRAM"_q) {
 			const auto &list = user->owner().savedMusic().list(user->id);
-			if (!list.empty()) {
-				const auto item = list.front();
+			if (list.empty()) {
+				user->owner().savedMusic().loadMore(user->id);
+			} else {
+				const auto wantedTitle = track->title.trimmed().toLower();
+				HistoryItem *matched = nullptr;
+				for (const auto &item : list) {
+					const auto media = item->media();
+					const auto doc = media ? media->document() : nullptr;
+					const auto song = doc ? doc->song() : nullptr;
+					if (song && song->title.trimmed().toLower() == wantedTitle) {
+						matched = item;
+						break;
+					}
+				}
+				const auto item = matched ? not_null(matched) : list.front();
 				if (const auto media = item->media()) {
 					if (const auto doc = media->document()) {
 						mediaView = doc->createMediaView();
