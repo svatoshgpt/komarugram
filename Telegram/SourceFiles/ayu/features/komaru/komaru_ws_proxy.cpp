@@ -22,6 +22,7 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QPointer>
 #include <QtCore/QRegularExpression>
+#include <QtCore/QTimer>
 #include <QtCore/QUrl>
 #include <QtNetwork/QHostAddress>
 #include <QtNetwork/QNetworkAccessManager>
@@ -42,6 +43,7 @@ namespace {
 
 constexpr auto kPingUrl = "https://kws2.web.telegram.org/apiws";
 constexpr auto kPingTimeoutMs = 8000;
+constexpr auto kUpstreamAttemptTimeoutMs = 5000;
 constexpr auto kUpstreamSyncUrl =
 	"https://raw.githubusercontent.com/Flowseal/tg-ws-proxy/main/proxy/tg_ws_proxy.py";
 constexpr auto kSyncIntervalMs = crl::time(6 * 60 * 60 * 1000);
@@ -54,6 +56,7 @@ struct EndpointConfig {
 	QString wsDomainSuffix = u"web.telegram.org"_q;
 	QString wsPrefix = u"kws"_q;
 	QString mediaSuffix = u"-1"_q;
+	std::array<QString, 5> preferredMediaHosts;
 	bool enabled = false;
 	crl::time lastSynced = 0;
 	bool loaded = false;
@@ -258,6 +261,10 @@ public:
 		_client->setParent(this);
 		_client->setSocketOption(QAbstractSocket::LowDelayOption, 1);
 
+		_upstreamTimer.setSingleShot(true);
+		connect(&_upstreamTimer, &QTimer::timeout, this, [=] {
+			retryUpstream();
+		});
 		connect(_client, &QTcpSocket::readyRead, this, [=] {
 			onClientData();
 		});
@@ -347,6 +354,13 @@ private:
 		}
 		const auto isMedia = (_rawDc < 0);
 		_candidateHosts = CandidateHosts(absDc, isMedia);
+		if (isMedia) {
+			_mediaDcIndex = absDc - 1;
+			const auto &preferred = Config().preferredMediaHosts[_mediaDcIndex];
+			if (_candidateHosts.removeOne(preferred)) {
+				_candidateHosts.push_front(preferred);
+			}
+		}
 		_hostIndex = 0;
 
 		return connectNextHost();
@@ -405,6 +419,7 @@ private:
 			if (_closed || !_ws) {
 				return;
 			}
+			_upstreamTimer.stop();
 			_wsConnected = true;
 			_ws->sendBinary(_upInitPacket);
 			_upInitPacket.clear();
@@ -417,7 +432,11 @@ private:
 				return;
 			}
 			if (!_gotUpstreamData) {
+				_upstreamTimer.stop();
 				_gotUpstreamData = true;
+				if (_mediaDcIndex >= 0) {
+					Config().preferredMediaHosts[_mediaDcIndex] = wsHost;
+				}
 				_replayPlain.clear();
 				_pendingBytes = 0;
 			}
@@ -428,11 +447,9 @@ private:
 			}
 		};
 		_ws->onClosed = [=] {
-			if (!_closed && !_gotUpstreamData && connectNextHost()) {
-				return;
-			}
-			closeAll();
+			retryUpstream();
 		};
+		_upstreamTimer.start(kUpstreamAttemptTimeoutMs);
 		_ws->connectTo(
 			wsHost,
 			443,
@@ -442,9 +459,28 @@ private:
 		return true;
 	}
 
+	void retryUpstream() {
+		_upstreamTimer.stop();
+		if (!_closed && !_gotUpstreamData) {
+			if (_mediaDcIndex >= 0) {
+				auto &preferred = Config().preferredMediaHosts[_mediaDcIndex];
+				if (preferred == _candidateHosts[_hostIndex - 1]) {
+					preferred.clear();
+				}
+			}
+			if (connectNextHost()) {
+				return;
+			}
+		}
+		closeAll();
+	}
+
 	void sendEncryptedChunked(const QByteArray &plain) {
 		if (!_wsConnected || !_ws || plain.isEmpty()) {
 			return;
+		}
+		if (!_gotUpstreamData && !_upstreamTimer.isActive()) {
+			_upstreamTimer.start(kUpstreamAttemptTimeoutMs);
 		}
 		for (qsizetype offset = 0; offset < plain.size(); offset += kMaxWsChunkSize) {
 			const auto slice = plain.mid(
@@ -480,6 +516,7 @@ private:
 			return;
 		}
 		_closed = true;
+		_upstreamTimer.stop();
 		if (_ws) {
 			_ws->onConnected = nullptr;
 			_ws->onBinary = nullptr;
@@ -495,10 +532,12 @@ private:
 
 	QPointer<QTcpSocket> _client;
 	QPointer<Core::WebSocketClient> _ws;
+	QTimer _upstreamTimer;
 	QByteArray _secret;
 	QByteArray _initBuf;
 	QByteArray _tag;
 	qint16 _rawDc = 0;
+	int _mediaDcIndex = -1;
 	QStringList _candidateHosts;
 	qsizetype _hostIndex = 0;
 	QByteArray _upInitPacket;
