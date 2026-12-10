@@ -1985,9 +1985,12 @@ version: 6
     git checkout FETCH_HEAD
 """)
 
+# The pinned wallet-engine uses a yanked Serde release. Apply our dependency-only backport.
+walletEngineSerdePatch = os.path.join(scriptPath, 'wallet-engine-serde.patch').replace('\\', '/')
 stage('wallet-engine', """
 version: 6
 depends:patches/wallet-engine.patch
+depends:""" + walletEngineSerdePatch + """
 win:
     SET "GIT_LFS_SKIP_SMUDGE=1"
 mac:
@@ -1999,6 +2002,7 @@ win_mac:
     git fetch --depth=1 origin """ + walletEngineRevision + """
     git checkout FETCH_HEAD
     git apply ../patches/wallet-engine.patch
+    git apply """ + '"' + walletEngineSerdePatch + '"' + """
 """)
 
 tinyasrRevision = 'e034289132667fa8e87dd8d474a4dc59d447b2dc'
@@ -2074,6 +2078,7 @@ def komaruCoreHash():
 stage('tdesktop_rust', """
 version: 3.""" + tlottieRevision + '.' + walletEngineRevision + '.' + tinyasrRevision + '.' + tinylidRevision + '.' + tmathRevision + '.' + tmarkdownRevision + '.' + komaruCoreHash() + """
 depends:patches/wallet-engine.patch
+depends:""" + walletEngineSerdePatch + """
 win:
     SET "RUSTUP_HOME=%THIRDPARTY_DIR%\\rust\\rustup"
     SET "CARGO_HOME=%THIRDPARTY_DIR%\\rust\\cargo"
