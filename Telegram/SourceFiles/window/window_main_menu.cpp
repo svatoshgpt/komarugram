@@ -500,8 +500,8 @@ void MainMenu::moveBadge() {
 		return;
 	}
 	const auto nameGap = badgeWidth ? st::semiboldFont->spacew : 0;
-	const auto exteraGap = exteraBadgeWidth
-		? st::infoVerifiedCheckPosition.x()
+	const auto exteraGap = (badgeWidth && exteraBadgeWidth)
+		? (st::lineWidth * 2)
 		: 0;
 	const auto reserved = nameGap
 		+ badgeWidth
@@ -512,8 +512,11 @@ void MainMenu::moveBadge() {
 		- _toggleAccounts->rightSkip()
 		- reserved;
 	const auto nameLeft = st::mainMenuCoverNameLeft;
-	const auto nameEnd = nameLeft
-		+ std::min(_name.maxWidth(), available);
+	const auto drawnNameWidth = (_name.maxWidth() > available && available > 0)
+		? st::semiboldFont->width(
+			st::semiboldFont->elided(_name.toString(), available))
+		: std::min(_name.maxWidth(), available);
+	const auto nameEnd = nameLeft + drawnNameWidth;
 	if (_badge->widget()) {
 		_badge->move(
 			nameEnd + nameGap,
@@ -522,7 +525,7 @@ void MainMenu::moveBadge() {
 	}
 	if (_exteraBadge->widget()) {
 		_exteraBadge->move(
-			nameEnd + nameGap + badgeWidth,
+			nameEnd + nameGap + badgeWidth + exteraGap,
 			st::mainMenuCoverNameTop,
 			st::mainMenuCoverNameTop + st::semiboldFont->height);
 	}
@@ -1148,8 +1151,8 @@ void MainMenu::drawName(Painter &p) {
 		? _exteraBadge->widget()->width()
 		: 0;
 	const auto nameGap = badgeWidth ? st::semiboldFont->spacew : 0;
-	const auto exteraGap = exteraBadgeWidth
-		? st::infoVerifiedCheckPosition.x()
+	const auto exteraGap = (badgeWidth && exteraBadgeWidth)
+		? (st::lineWidth * 2)
 		: 0;
 	const auto reserved = nameGap
 		+ badgeWidth

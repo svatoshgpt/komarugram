@@ -343,7 +343,7 @@ void Badge::setContent(Content content) {
 		const auto icon = (_content.badge == BadgeType::Extera
 							   ? &st::infoExteraOfficialBadge
 							   : &st::infoExteraSupporterBadge);
-		const auto skip = st::infoVerifiedCheckPosition.x();
+		const auto skip = st::lineWidth * 3;
 		_view->resize(
 			skip + facesWidth + icon->width(),
 			std::max(icon->height(), facesWidth ? faceSize : 0));
@@ -363,8 +363,11 @@ void Badge::setContent(Content content) {
 		}, _view->lifetime());
 	} break;
 	case BadgeType::Komaru: {
-		const auto skip = st::infoVerifiedCheckPosition.x();
-		_view->resize(skip + facesWidth, faceSize);
+		const auto skip = st::lineWidth * 3;
+		const auto trailingTrim = (facesCount > 0 && _komaruStatuses.empty())
+			? faceGap
+			: 0;
+		_view->resize(skip + facesWidth - trailingTrim, faceSize);
 		_view->paintRequest(
 		) | rpl::on_next([=, check = _view.data()]{
 			auto p = QPainter(check);
@@ -416,7 +419,11 @@ void Badge::move(int left, int top, int bottom) {
 		&& (_content.badge == BadgeType::Premium
 			|| _content.badge == BadgeType::Verified);
 	const auto fake = !_emojiStatus && !star;
-	const auto skip = fake ? 0 : style.position.x();
+	const auto skip = fake
+		? 0
+		: (_content.badge == BadgeType::ExteraCustom)
+		? (st::lineWidth * 3)
+		: style.position.x();
 	const auto badgeLeft = left + skip;
 	const auto badgeTop = top
 		+ (star
@@ -436,7 +443,7 @@ Badge::Content Badge::clickedContent() const {
 		/ style::DevicePixelRatio()) + st::lineWidth * 2;
 	const auto skip = (result.badge == BadgeType::ExteraCustom)
 		? 0
-		: st::infoVerifiedCheckPosition.x();
+		: (st::lineWidth * 3);
 	const auto x = _view->mapFromGlobal(QCursor::pos()).x();
 	if (x < skip) {
 		// The gap before the first face or status, next to the premium

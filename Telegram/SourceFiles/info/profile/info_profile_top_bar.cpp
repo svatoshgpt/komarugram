@@ -2329,9 +2329,12 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 	}
 	if (_exteraBadge) {
 		const auto exteraBadgeLeft = badgeLeft
-			+ (badgeWidget ? badgeWidget->width() : 0)
-			+ (badgeWidget || verifiedWidget ? st::infoVerifiedCheckPosition.x() : 0)
-			+ (verifiedWidget ? verifiedWidget->width() : 0);
+			+ (badgeWidget
+				? (st::infoVerifiedCheckPosition.x() + badgeWidget->width())
+				: 0)
+			+ (verifiedWidget
+				? (st::infoVerifiedCheckPosition.x() + verifiedWidget->width())
+				: 0);
 		_exteraBadge->move(exteraBadgeLeft, badgeTop, badgeBottom);
 	}
 }
