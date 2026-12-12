@@ -164,10 +164,10 @@ void Badge::setContent(Content content) {
 	const auto faces = _content;
 	const auto faceSize = Data::FrameSizeFromTag(sizeTag())
 		/ style::DevicePixelRatio();
-	const auto faceGap = st::lineWidth * 2;
+	const auto faceGap = st::lineWidth;
 	const auto facesCount = KomaruFacesCount(_content);
 	const auto facesOnlyWidth = facesCount
-		? (facesCount * faceSize + facesCount * faceGap)
+		? (facesCount * faceSize + (facesCount - 1) * faceGap)
 		: 0;
 	if (!_content.komaruStatuses.empty()) {
 		_komaruStatusWidth = faceSize;
@@ -343,9 +343,10 @@ void Badge::setContent(Content content) {
 		const auto icon = (_content.badge == BadgeType::Extera
 							   ? &st::infoExteraOfficialBadge
 							   : &st::infoExteraSupporterBadge);
-		const auto skip = st::lineWidth * 3;
+		const auto skip = st::lineWidth;
+		const auto iconGap = facesWidth ? faceGap : 0;
 		_view->resize(
-			skip + facesWidth + icon->width(),
+			skip + facesWidth + iconGap + icon->width(),
 			std::max(icon->height(), facesWidth ? faceSize : 0));
 		_view->paintRequest(
 		) | rpl::on_next([=, check = _view.data()]{
@@ -353,7 +354,7 @@ void Badge::setContent(Content content) {
 			paintPrefix(p, skip, check->height(), _overrideSt
 				? _overrideSt->premiumFg->c
 				: st::profileVerifiedCheckBg->c);
-			const auto left = skip + facesWidth;
+			const auto left = skip + facesWidth + iconGap;
 			const auto top = (check->height() - icon->height()) / 2;
 			if (_overrideSt) {
 				icon->paint(p, left, top, check->width(), _overrideSt->premiumFg->c);
@@ -363,11 +364,8 @@ void Badge::setContent(Content content) {
 		}, _view->lifetime());
 	} break;
 	case BadgeType::Komaru: {
-		const auto skip = st::lineWidth * 3;
-		const auto trailingTrim = (facesCount > 0 && _komaruStatuses.empty())
-			? faceGap
-			: 0;
-		_view->resize(skip + facesWidth - trailingTrim, faceSize);
+		const auto skip = st::lineWidth;
+		_view->resize(skip + facesWidth, faceSize);
 		_view->paintRequest(
 		) | rpl::on_next([=, check = _view.data()]{
 			auto p = QPainter(check);
@@ -422,7 +420,7 @@ void Badge::move(int left, int top, int bottom) {
 	const auto skip = fake
 		? 0
 		: (_content.badge == BadgeType::ExteraCustom)
-		? (st::lineWidth * 3)
+		? st::lineWidth
 		: style.position.x();
 	const auto badgeLeft = left + skip;
 	const auto badgeTop = top
@@ -440,10 +438,10 @@ Badge::Content Badge::clickedContent() const {
 		return result;
 	}
 	const auto faceWidth = (Data::FrameSizeFromTag(sizeTag())
-		/ style::DevicePixelRatio()) + st::lineWidth * 2;
+		/ style::DevicePixelRatio()) + st::lineWidth;
 	const auto skip = (result.badge == BadgeType::ExteraCustom)
 		? 0
-		: (st::lineWidth * 3);
+		: st::lineWidth;
 	const auto x = _view->mapFromGlobal(QCursor::pos()).x();
 	if (x < skip) {
 		// The gap before the first face or status, next to the premium
