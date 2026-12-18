@@ -36,9 +36,26 @@ namespace {
 constexpr auto kPlayStatusLimit = 12;
 
 // Our statuses stand in a row, so each gets the same gap before it.
+[[nodiscard]] int CustomStatusSize() {
+	return Data::FrameSizeFromTag(Data::CustomEmojiSizeTag::Normal)
+		/ style::DevicePixelRatio();
+}
+
 [[nodiscard]] int CustomStatusWidth() {
-	return style::ConvertScale(2)
-		+ Ui::Text::AdjustCustomEmojiSize(st::emojiSize);
+	return st::dialogsPeerStatusSkip + CustomStatusSize();
+}
+
+[[nodiscard]] QRect CustomStatusRect(const PeerBadge::Descriptor &descriptor) {
+	const auto name = descriptor.rectForName;
+	const auto size = CustomStatusSize();
+	const auto left = name.x()
+		+ std::min(descriptor.nameWidth, name.width() - CustomStatusWidth());
+	return style::rtlrect(
+		left + st::dialogsPeerStatusSkip,
+		name.y() + (name.height() - size) / 2,
+		size,
+		size,
+		descriptor.outerWidth);
 }
 constexpr auto kBotVerifiedScale = 0.88;
 constexpr auto kKomaruPlayDuration = crl::time(4000);
@@ -160,7 +177,6 @@ struct PeerBadge::EmojiStatus {
 	std::unique_ptr<Ui::Text::CustomEmoji> emoji;
 	QPoint lastPosition;
 	QColor lastColor;
-	int skip = 0;
 	bool painted = false;
 };
 
@@ -311,10 +327,11 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 	const auto hidePremiumStatuses = settings.hidePremiumStatuses();
 
 	const auto peer = descriptor.peer;
+	if (_emojiStatus) {
+		_emojiStatus->painted = false;
+	}
 	if (const auto type = ChooseTextBadge(descriptor)) {
-		if (_emojiStatus) {
-			_emojiStatus->painted = false;
-		}
+		_komaruStatuses.clear();
 		return drawTextBadge(p, descriptor, *type);
 	}
 	const auto verifyCheck = descriptor.verified && peer->isVerified();
@@ -376,6 +393,7 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 	const auto customEmojiWidth = CustomStatusWidth();
 	const auto exteraCustomWidth = paintExteraCustom ? customEmojiWidth : 0;
 	const auto komaruSize = descriptor.exteraSupporter->width();
+	_komaruStatuses.resize(komaruStatuses.size());
 	const auto komaruStatusWidth = customEmojiWidth
 		* int(komaruStatuses.size());
 	const auto komaruWidth = (komaruDeveloper ? komaruSize : 0)
@@ -411,10 +429,6 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 		descriptor.nameWidth += result;
 	}
 
-	if (!paintExteraCustom && _emojiStatus) {
-		_emojiStatus->painted = false;
-	}
-
 	if (paintTail) {
 		// Draws one badge while keeping room for the ones after it.
 		auto &rectForName = descriptor.rectForName;
@@ -446,7 +460,6 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 				return drawKomaru(p, descriptor, *komaruSupporter);
 			});
 		}
-		_komaruStatuses.resize(komaruStatuses.size());
 		for (auto i = 0; i != int(komaruStatuses.size()); ++i) {
 			const auto later = int(komaruStatuses.size()) - i - 1;
 			drawKeeping(later * customEmojiWidth + afterKomaru, [&] {
@@ -533,16 +546,8 @@ int PeerBadge::drawPremiumEmojiStatus(
 		const Descriptor &descriptor) {
 	const auto peer = descriptor.peer;
 	const auto id = peer->emojiStatusId();
-	const auto rectForName = descriptor.rectForName;
-	const auto iconw = descriptor.premium->width() + st::infoVerifiedCheckPosition.x();
-	const auto iconx = rectForName.x()
-		+ std::min(descriptor.nameWidth, rectForName.width() - iconw);
-	const auto icony = rectForName.y();
 	if (!_emojiStatus) {
 		_emojiStatus = std::make_unique<EmojiStatus>();
-		const auto size = st::emojiSize;
-		const auto emoji = Ui::Text::AdjustCustomEmojiSize(size);
-		_emojiStatus->skip = (size - emoji) / 2;
 	}
 	if (_emojiStatus->id != id) {
 		using namespace Ui::Text;
@@ -557,9 +562,7 @@ int PeerBadge::drawPremiumEmojiStatus(
 	if (!_emojiStatus->emoji) {
 		return 0;
 	}
-	_emojiStatus->lastPosition = QPoint(
-		iconx - 2 * _emojiStatus->skip,
-		icony + _emojiStatus->skip);
+	_emojiStatus->lastPosition = CustomStatusRect(descriptor).topLeft();
 	_emojiStatus->lastColor = (*descriptor.premiumFg)->c;
 	_emojiStatus->painted = true;
 	_emojiStatus->emoji->paint(p, {
@@ -568,7 +571,7 @@ int PeerBadge::drawPremiumEmojiStatus(
 		.position = _emojiStatus->lastPosition,
 		.paused = descriptor.paused || On(PowerSaving::kEmojiStatus),
 	});
-	return descriptor.premium->width() - 4 * _emojiStatus->skip;
+	return CustomStatusWidth();
 }
 
 int PeerBadge::drawExteraCustom(
@@ -587,18 +590,8 @@ int PeerBadge::drawCustomStatus(
 		EmojiStatusId id,
 		std::unique_ptr<EmojiStatus> &slot) {
 	const auto peer = descriptor.peer;
-	const auto rectForName = descriptor.rectForName;
-	const auto iconw = CustomStatusWidth();
-	const auto emojiSize = Ui::Text::AdjustCustomEmojiSize(st::emojiSize);
-	const auto iconx = rectForName.x()
-		+ qMin(descriptor.nameWidth, rectForName.width() - iconw)
-		+ (iconw - emojiSize);
-	const auto icony = rectForName.y();
 	if (!slot) {
 		slot = std::make_unique<EmojiStatus>();
-		const auto size = st::emojiSize;
-		const auto emoji = Ui::Text::AdjustCustomEmojiSize(size);
-		slot->skip = (size - emoji) / 2;
 	}
 	if (slot->id != id) {
 		using namespace Ui::Text;
@@ -610,13 +603,16 @@ int PeerBadge::drawCustomStatus(
 				descriptor.customEmojiRepaint),
 			kPlayStatusLimit);
 	}
+	if (!slot->emoji) {
+		return 0;
+	}
 	slot->emoji->paint(p, {
 		.textColor = (*descriptor.premiumFg)->c,
 		.now = descriptor.now,
-		.position = QPoint(iconx, icony + slot->skip),
+		.position = CustomStatusRect(descriptor).topLeft(),
 		.paused = descriptor.paused || On(PowerSaving::kEmojiStatus),
 	});
-	return iconw;
+	return CustomStatusWidth();
 }
 
 int PeerBadge::drawPremiumStar(Painter &p, const Descriptor &descriptor) {
@@ -682,9 +678,9 @@ int PeerBadge::drawKomaru(
 	const auto playing = animated && (now < playedTill);
 	KomaruBadges::Paint(
 		p,
-		QRect(left, top, iconw, icon->height()),
+		style::rtlrect(left, top, iconw, icon->height(), descriptor.outerWidth),
 		entry,
-		std::min(now, playedTill),
+		animated ? std::min(now, playedTill) : 0,
 		(*descriptor.premiumFg)->c);
 	if (playing) {
 		_komaruAnimation->repaint = descriptor.customEmojiRepaint;
@@ -701,7 +697,7 @@ QRect PeerBadge::emojiStatusRect() const {
 	}
 	return QRect(
 		_emojiStatus->lastPosition,
-		Size(st::emojiSize - 2 * _emojiStatus->skip));
+		Size(CustomStatusSize()));
 }
 
 void PeerBadge::paintEmojiStatusFrame(
@@ -733,6 +729,8 @@ void PeerBadge::paintEmojiStatusFrame(
 void PeerBadge::unload() {
 	_emojiStatus = nullptr;
 	_exteraCustomStatus = nullptr;
+	_komaruStatuses.clear();
+	_komaruAnimation = nullptr;
 }
 
 bool PeerBadge::ready(const BotVerifyDetails *details) const {

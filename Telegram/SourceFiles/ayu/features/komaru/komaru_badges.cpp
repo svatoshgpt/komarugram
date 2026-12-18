@@ -781,7 +781,7 @@ void Paint(
 		return;
 	}
 	const auto center = QRectF(rect).center();
-	const auto ratio = std::max(style::DevicePixelRatio(), 2);
+	const auto ratio = std::max<qreal>(p.device()->devicePixelRatioF(), 2.);
 	const auto time = Animated() ? double(now) : 0.;
 	const auto developer = (entry.kind == Kind::Developer);
 	const auto resolve = [&](QColor color, bool theme) {
@@ -796,20 +796,19 @@ void Paint(
 	const auto particles = resolve(entry.particles, entry.particlesTheme);
 	const auto square = [&](int size) {
 		return QRectF(
-			std::round(center.x() - size / 2.),
-			std::round(center.y() - size / 2.),
+			center.x() - size / 2.,
+			center.y() - size / 2.,
 			size,
 			size);
 	};
 
-	auto hq = PainterHighQualityEnabler(p);
+	p.save();
+	p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
 	if (developer) {
 		// The developer face sits on a slowly turning rosette.
 		const auto size = int(std::round(side * kDeveloperShare));
-		const auto &rosette = Tinted(
-			Art::DeveloperRosette,
-			size * ratio,
-			face);
+		const auto pixels = int(std::ceil(size * ratio));
+		const auto &rosette = Tinted(Art::DeveloperRosette, pixels, face);
 		p.save();
 		p.translate(center);
 		p.rotate(360. * std::fmod(time / kRosettePeriod, 1.));
@@ -818,12 +817,12 @@ void Paint(
 		p.restore();
 		p.drawImage(
 			square(size),
-			Tinted(Art::DeveloperFace, size * ratio, face));
+			Tinted(Art::DeveloperFace, pixels, face));
 	} else {
 		const auto size = int(std::round(side * kFaceShare));
 		p.drawImage(
 			square(size),
-			Tinted(Art::SupporterFace, size * ratio, face));
+			Tinted(Art::SupporterFace, int(std::ceil(size * ratio)), face));
 	}
 
 	p.setPen(Qt::NoPen);
@@ -842,7 +841,7 @@ void Paint(
 		p.setBrush(particles);
 		p.drawPath(Sparkle(position, radius));
 	}
-	p.setOpacity(opacity);
+	p.restore();
 }
 
 } // namespace KomaruBadges
