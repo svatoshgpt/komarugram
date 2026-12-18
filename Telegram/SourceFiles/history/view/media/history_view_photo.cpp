@@ -1306,6 +1306,7 @@ void Photo::checkStreamedIsStarted() const {
 		auto options = ::Media::Streaming::PlaybackOptions();
 		options.position = position;
 		options.mode = ::Media::Streaming::Mode::Video;
+		options.inlinePreview = true;
 		options.loop = true;
 		_streamed->instance.play(options);
 	}

@@ -2600,6 +2600,7 @@ void Gif::startStreamedPlayer() const {
 	options.waitForMarkAsShown = true;
 	//if (!_streamed->withSound) {
 	options.mode = ::Media::Streaming::Mode::Video;
+	options.inlinePreview = true;
 	options.loop = true;
 	options.position = _videoTimestamp
 		? (_videoTimestamp * crl::time(1000))

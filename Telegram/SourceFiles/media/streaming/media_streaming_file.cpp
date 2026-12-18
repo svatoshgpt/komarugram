@@ -174,6 +174,7 @@ Stream File::Context::initStream(
 			.timeBase = info->time_base,
 			.hwAllowed = options.hwAllow,
 			.videoMaxArea = kMaxFrameArea,
+			.threadCount = options.inlinePreview ? 1 : 0,
 		});
 		if (!result.codec) {
 			return result;

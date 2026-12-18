@@ -55,6 +55,7 @@ struct PlaybackOptions {
 	bool syncVideoByAudio = true;
 	bool waitForMarkAsShown = false;
 	bool hwAllowed = false;
+	bool inlinePreview = false;
 	bool seekable = true;
 	bool loop = false;
 	FrameSeek frameSeek = FrameSeek::None;

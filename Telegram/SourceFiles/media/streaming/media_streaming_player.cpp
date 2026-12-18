@@ -571,7 +571,9 @@ void Player::play(const PlaybackOptions &options) {
 		.position = _options.position,
 		.durationOverride = options.durationOverride,
 		.seekable = _options.seekable,
-		.hwAllow = _options.hwAllowed || AyuSettings::getInstance().gpuGifDecode(),
+		.hwAllow = !_options.inlinePreview
+			&& (_options.hwAllowed || AyuSettings::getInstance().gpuGifDecode()),
+		.inlinePreview = _options.inlinePreview,
 		.videoSeekPts = seekPts,
 	});
 }
