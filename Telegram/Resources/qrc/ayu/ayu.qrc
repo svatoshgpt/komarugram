@@ -36,10 +36,10 @@
         <file alias="fonts/NotoSans-Regular.ttf">../../fonts/NotoSans-Regular.ttf</file>
         <file alias="fonts/Nunito-Italic-Variable.ttf">../../fonts/Nunito-Italic-Variable.ttf</file>
         <file alias="fonts/Nunito-Variable.ttf">../../fonts/Nunito-Variable.ttf</file>
-        <file alias="fonts/OpenSans-Bold.ttf">../../fonts/OpenSans-Bold.ttf</file>
-        <file alias="fonts/OpenSans-BoldItalic.ttf">../../fonts/OpenSans-BoldItalic.ttf</file>
         <file alias="fonts/OpenSans-Italic.ttf">../../fonts/OpenSans-Italic.ttf</file>
         <file alias="fonts/OpenSans-Regular.ttf">../../fonts/OpenSans-Regular.ttf</file>
+        <file alias="fonts/OpenSans-SemiBold.ttf">../../fonts/OpenSans-SemiBold.ttf</file>
+        <file alias="fonts/OpenSans-SemiBoldItalic.ttf">../../fonts/OpenSans-SemiBoldItalic.ttf</file>
         <file alias="fonts/Roboto-Bold.ttf">../../fonts/Roboto-Bold.ttf</file>
         <file alias="fonts/Roboto-BoldItalic.ttf">../../fonts/Roboto-BoldItalic.ttf</file>
         <file alias="fonts/Roboto-Italic.ttf">../../fonts/Roboto-Italic.ttf</file>
