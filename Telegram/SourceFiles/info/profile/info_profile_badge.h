@@ -107,8 +107,6 @@ private:
 	std::unique_ptr<Ui::Text::CustomEmoji> _emojiStatus;
 	std::unique_ptr<base::Timer> _komaruTimer;
 	std::vector<std::unique_ptr<Ui::Text::CustomEmoji>> _komaruStatuses;
-	int _komaruStatusWidth = 0;
-	int _komaruStatusesWidth = 0;
 	base::flags<BadgeType> _allowed;
 	Content _content;
 	Fn<void()> _premiumClickCallback;
