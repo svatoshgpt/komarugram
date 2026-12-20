@@ -1,0 +1,56 @@
+name: Check Rust desktop on Windows x64
+
+on:
+  push:
+    branches: [codex/vibecode]
+    paths:
+      - 'Telegram/rust/komaru_desktop/**'
+      - '.github/workflows/check-rust-desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    if: github.repository == 'svatoshgpt/komarugram' && github.ref == 'refs/heads/codex/vibecode'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: Telegram/rust/komaru_desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: Telegram/rust/komaru_desktop
+
+      - name: Prepare Windows x64
+        run: |
+          rustup default stable-x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./prepare-tdlib.ps1 -Destination "$env:RUNNER_TEMP/tdlib-x64"
+          "KOMARU_TDJSON=$env:KOMARU_TDJSON" >> $env:GITHUB_ENV
+
+      - name: Compile the test executable
+        run: |
+          $records = cargo test --locked --no-default-features --lib --no-run --message-format=json-render-diagnostics
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = $records | ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object { $_.target.name -eq 'komaru_desktop' -and $_.profile.test -and $_.executable } |
+            Select-Object -ExpandProperty executable -First 1
+          if (-not $exe) { throw 'Test executable missing' }
+          "KOMARU_TEST_EXE=$exe" >> $env:GITHUB_ENV
+          & $exe
+
+      - name: Verify the isolated TDLib login prompt and shutdown
+        env:
+          TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+          KOMARU_TEST_APP_CREDENTIALS: '1'
+        run: |
+          & $env:KOMARU_TEST_EXE --ignored --exact telegram::native::tests::native_handshake_and_close
+
+      - name: Check GPUI and the Rust client
+        run: cargo check --locked --all-targets
