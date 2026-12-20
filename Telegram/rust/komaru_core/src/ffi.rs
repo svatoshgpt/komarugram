@@ -5,9 +5,12 @@
 
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::Ordering::Relaxed;
 
 use crate::db::{self, Bytes, Exclusion, Filter, FilterQuery, Message, MessageKind};
+use crate::hw_decode::{DeviceCallbacks, HardwareDecoder};
 use crate::log::{self, log, Logger};
+use crate::media_stats;
 use crate::filter::Pattern;
 
 type MessageSink = unsafe extern "C" fn(context: *mut c_void, row: *const Message);
@@ -398,4 +401,64 @@ pub extern "C" fn komaru_hw_budget_used_bytes() -> u64 {
 #[no_mangle]
 pub extern "C" fn komaru_hw_budget_active_count() -> u32 {
     guard(0, crate::media_budget::active_count)
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_hw_decoder_new() -> *mut HardwareDecoder {
+    guard(std::ptr::null_mut(), || {
+        Box::into_raw(Box::new(HardwareDecoder::default()))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn komaru_hw_decoder_device(
+    decoder: *mut HardwareDecoder,
+    backend: std::ffi::c_int,
+    width: u32,
+    height: u32,
+    callbacks: *const DeviceCallbacks,
+) -> *mut c_void {
+    guard(std::ptr::null_mut(), || {
+        (*decoder).device(backend, width, height, &*callbacks)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn komaru_hw_decoder_reset(decoder: *mut HardwareDecoder) {
+    guard((), || (*decoder).reset());
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn komaru_hw_decoder_free(decoder: *mut HardwareDecoder) {
+    guard((), || drop(Box::from_raw(decoder)));
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn komaru_hw_decoder_note_pool(decoder: *mut HardwareDecoder, slots: u32) {
+    guard((), || (*decoder).note_pool(slots));
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_media_video_opened() {
+    media_stats::VIDEO_DECODERS.fetch_add(1, Relaxed);
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_media_video_closed() {
+    media_stats::VIDEO_DECODERS.fetch_sub(1, Relaxed);
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_media_gpu_frame_opened() {
+    media_stats::GPU_FRAMES.fetch_add(1, Relaxed);
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_media_gpu_frame_closed(_: *mut c_void, _: *mut u8) {
+    media_stats::GPU_FRAMES.fetch_sub(1, Relaxed);
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_media_start_capture() -> u8 {
+    guard(0, || u8::from(media_stats::start_capture().is_ok()))
 }

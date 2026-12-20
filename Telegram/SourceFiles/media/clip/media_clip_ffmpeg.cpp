@@ -38,7 +38,7 @@ FFMpegReaderImplementation::FFMpegReaderImplementation(
 
 ReaderImplementation::ReadResult FFMpegReaderImplementation::readNextFrame() {
 	do {
-		int res = avcodec_receive_frame(_codecContext, _frame.get());
+		auto res = FFmpeg::ReceiveFrame(_codecContext.get(), _frame.get());
 		if (res >= 0) {
 			if (_frame->hw_frames_ctx) {
 				auto swFrame = FFmpeg::MakeFramePointer();
@@ -75,7 +75,7 @@ ReaderImplementation::ReadResult FFMpegReaderImplementation::readNextFrame() {
 					}
 				}
 			}
-			avcodec_flush_buffers(_codecContext);
+			avcodec_flush_buffers(_codecContext.get());
 			_hadFrame = false;
 			_frameMs = 0;
 			_lastReadVideoMs = _lastReadAudioMs = 0;
@@ -98,7 +98,7 @@ ReaderImplementation::ReadResult FFMpegReaderImplementation::readNextFrame() {
 			}
 		}
 		if (_packetQueue.empty()) {
-			avcodec_send_packet(_codecContext, nullptr); // drain
+			avcodec_send_packet(_codecContext.get(), nullptr); // drain
 			continue;
 		}
 
@@ -116,7 +116,7 @@ ReaderImplementation::ReadResult FFMpegReaderImplementation::readNextFrame() {
 			packet = FFmpeg::Packet();
 		});
 
-		res = avcodec_send_packet(_codecContext, native);
+		res = avcodec_send_packet(_codecContext.get(), native);
 		if (res < 0) {
 			char err[AV_ERROR_MAX_STRING_SIZE] = { 0 };
 			LOG(("Gif Error: Unable to avcodec_send_packet() %1, error %2, %3").arg(logData()).arg(res).arg(av_make_error_string(err, sizeof(err), res)));
@@ -346,48 +346,27 @@ bool FFMpegReaderImplementation::start(Mode mode, crl::time &positionMs) {
 		|| (codecpar->format == AV_PIX_FMT_BGRA);
 	const auto largeEnoughForHw = (int64(codecpar->width) * codecpar->height)
 		>= (640 * 480);
+	const auto makeCodec = [&](bool hwAllowed) {
+		return FFmpeg::MakeCodecPointer({
+			.parameters = codecpar,
+			.timeBase = _fmtContext->streams[_streamId]->time_base,
+			.hwAllowed = hwAllowed,
+			.videoMaxArea = MaxAreaForMode(_mode),
+			.threadCount = threadCount,
+			.useThreadOption = hwAllowed,
+		});
+	};
 	if (_mode != Mode::Inspecting
 		&& !hasAlphaFormat
 		&& largeEnoughForHw
 		&& AyuSettings::getInstance().gpuGifDecode()) {
-		if (auto hw = FFmpeg::MakeCodecPointer({
-			.parameters = codecpar,
-			.timeBase = _fmtContext->streams[_streamId]->time_base,
-			.hwAllowed = true,
-			.videoMaxArea = MaxAreaForMode(_mode),
-			.threadCount = threadCount,
-		})) {
-			_codecContext = hw.release();
-		}
+		_codecContext = makeCodec(true);
 	}
 	if (!_codecContext) {
-		_codecContext = avcodec_alloc_context3(nullptr);
-		if (!_codecContext) {
-			LOG(("Gif Error: Unable to avcodec_alloc_context3 %1").arg(logData()));
-			return false;
-		}
-		if ((res = avcodec_parameters_to_context(_codecContext, _fmtContext->streams[_streamId]->codecpar)) < 0) {
-			LOG(("Gif Error: Unable to avcodec_parameters_to_context %1, error %2, %3").arg(logData()).arg(res).arg(av_make_error_string(err, sizeof(err), res)));
-			return false;
-		}
-		_codecContext->pkt_timebase = _fmtContext->streams[_streamId]->time_base;
-		if (threadCount > 0) {
-			_codecContext->thread_count = threadCount;
-		}
-		av_opt_set_int(_codecContext, "refcounted_frames", 1, 0);
-
-		const auto codec = FFmpeg::FindDecoder(_codecContext);
-		if (!codec) {
-			LOG(("Gif Error: Unable to avcodec_find_decoder %1").arg(logData()));
-			return false;
-		}
-		_codecContext->max_pixels = FFmpeg::MaxPixelsForAreaLimit(
-			MaxAreaForMode(_mode));
-
-		if ((res = avcodec_open2(_codecContext, codec, nullptr)) < 0) {
-			LOG(("Gif Error: Unable to avcodec_open2 %1, error %2, %3").arg(logData()).arg(res).arg(av_make_error_string(err, sizeof(err), res)));
-			return false;
-		}
+		_codecContext = makeCodec(false);
+	}
+	if (!_codecContext) {
+		return false;
 	}
 
 	if (positionMs > 0) {
@@ -476,10 +455,7 @@ QString FFMpegReaderImplementation::logData() const {
 }
 
 FFMpegReaderImplementation::~FFMpegReaderImplementation() {
-	if (_codecContext) {
-		FFmpeg::CodecDeleter()(_codecContext);
-		_codecContext = nullptr;
-	}
+	_codecContext.reset();
 	if (_opened) {
 		avformat_close_input(&_fmtContext);
 	}

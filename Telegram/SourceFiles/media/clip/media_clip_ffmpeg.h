@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 extern "C" {
 #include <libswscale/swscale.h>
-#include <libavutil/opt.h>
 } // extern "C"
 #include <deque>
 
@@ -87,7 +86,7 @@ private:
 	uchar *_ioBuffer = nullptr;
 	AVIOContext *_ioContext = nullptr;
 	AVFormatContext *_fmtContext = nullptr;
-	AVCodecContext *_codecContext = nullptr;
+	FFmpeg::CodecPointer _codecContext;
 	int _streamId = 0;
 	FFmpeg::FramePointer _frame;
 	int _frameIndex = -1;

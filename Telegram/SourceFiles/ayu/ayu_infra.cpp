@@ -22,6 +22,7 @@
 #include "ui/chat/chat_style_radius.h"
 #include "utils/rc_manager.h"
 
+#include <komaru_core.h>
 #include <QDir>
 
 #ifdef Q_OS_WIN
@@ -80,6 +81,9 @@ void init() {
 	initDatabase();
 	initUiSettings();
 	initIcon();
+	if (!komaru_media_start_capture()) {
+		LOG(("Media Stats: Could not start KOMARU_MEDIA_STATS capture."));
+	}
 	initWorker();
 	initRCManager();
 	KomaruBadges::Start();

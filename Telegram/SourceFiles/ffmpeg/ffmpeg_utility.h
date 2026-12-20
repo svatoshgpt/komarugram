@@ -168,6 +168,7 @@ void RestrictToCustomIO(AVFormatContext *format);
 
 struct CodecDeleter {
 	void operator()(AVCodecContext *value);
+	bool trackedVideo = false;
 };
 using CodecPointer = std::unique_ptr<AVCodecContext, CodecDeleter>;
 
@@ -177,8 +178,10 @@ struct CodecDescriptor {
 	bool hwAllowed = false;
 	int64_t videoMaxArea = 0;
 	int threadCount = 0;
+	bool useThreadOption = true;
 };
 [[nodiscard]] CodecPointer MakeCodecPointer(CodecDescriptor descriptor);
+[[nodiscard]] int ReceiveFrame(AVCodecContext *context, AVFrame *frame);
 
 struct CodecParametersDeleter {
 	void operator()(AVCodecParameters *value);

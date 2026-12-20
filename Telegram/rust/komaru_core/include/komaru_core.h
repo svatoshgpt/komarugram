@@ -220,6 +220,31 @@ void komaru_hw_budget_release(size_t key);
 uint64_t komaru_hw_budget_used_bytes(void);
 uint32_t komaru_hw_budget_active_count(void);
 
+typedef struct AVBufferRef AVBufferRef;
+typedef struct KomaruHwDecoder KomaruHwDecoder;
+typedef struct KomaruHwDeviceCallbacks {
+	AVBufferRef *(*create)(int backend);
+	AVBufferRef *(*retain)(const AVBufferRef *buffer);
+	void (*release)(AVBufferRef **buffer);
+} KomaruHwDeviceCallbacks;
+
+KomaruHwDecoder *komaru_hw_decoder_new(void);
+AVBufferRef *komaru_hw_decoder_device(
+	KomaruHwDecoder *decoder,
+	int backend,
+	uint32_t width,
+	uint32_t height,
+	const KomaruHwDeviceCallbacks *callbacks);
+void komaru_hw_decoder_reset(KomaruHwDecoder *decoder);
+void komaru_hw_decoder_free(KomaruHwDecoder *decoder);
+void komaru_hw_decoder_note_pool(KomaruHwDecoder *decoder, uint32_t slots);
+
+void komaru_media_video_opened(void);
+void komaru_media_video_closed(void);
+void komaru_media_gpu_frame_opened(void);
+void komaru_media_gpu_frame_closed(void *opaque, uint8_t *data);
+uint8_t komaru_media_start_capture(void);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

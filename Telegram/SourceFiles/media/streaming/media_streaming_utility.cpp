@@ -94,7 +94,7 @@ FFmpeg::AvErrorWrap ReadNextFrame(Stream &stream) {
 	auto error = FFmpeg::AvErrorWrap();
 
 	do {
-		error = avcodec_receive_frame(
+		error = FFmpeg::ReceiveFrame(
 			stream.codec.get(),
 			stream.decodedFrame.get());
 		if (!error
