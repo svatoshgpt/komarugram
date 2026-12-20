@@ -1,4 +1,5 @@
 name: Build Rust desktop on Windows x64
+run-name: KomaruGram — ${{ github.ref_name }}
 
 on:
   push:
@@ -7,6 +8,7 @@ on:
       - 'Telegram/rust/**'
       - 'Telegram/SourceFiles/_other/updater_win.cpp'
       - 'Telegram/SourceFiles/_other/updater.h'
+      - 'Telegram/SourceFiles/tests/test_updater_win.cpp'
       - 'Telegram/Resources/winrc/Updater.rc'
       - 'Telegram/lib_base'
       - '.github/workflows/check-rust-desktop.yml'
@@ -32,6 +34,7 @@ jobs:
             Telegram/rust
             Telegram/SourceFiles/mtproto/scheme
             Telegram/SourceFiles/_other
+            Telegram/SourceFiles/tests
             Telegram/Resources/winrc
 
       - name: Read the pinned base library revision
@@ -60,12 +63,12 @@ jobs:
         run: |
           cmake -S updater -B "$env:RUNNER_TEMP/updater" -G "Visual Studio 17 2022" -A x64
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build "$env:RUNNER_TEMP/updater" --config Debug --target Updater
+          cmake --build "$env:RUNNER_TEMP/updater" --config Debug --target Updater test_updater_win
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/updater/Debug/test_updater_win.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $package = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/KomaruGram-Rust"
           Copy-Item -LiteralPath "$env:RUNNER_TEMP/updater/Debug/Updater.exe" -Destination $package
-          $updater = Start-Process -FilePath "$package/Updater.exe" -WorkingDirectory $package -ArgumentList '-justupdate' -WindowStyle Hidden -PassThru
-          if (-not $updater.WaitForExit(30000) -or $updater.ExitCode) { throw 'Updater startup failed' }
 
       - name: Build and test the Rust core and command line tools
         run: |
@@ -98,14 +101,9 @@ jobs:
           if (-not $exe) { throw 'Desktop executable missing' }
           Copy-Item -LiteralPath $exe -Destination "$env:RUNNER_TEMP/KomaruGram-Rust/KomaruGram.exe"
 
-      - name: Verify the two-file package without runtime credentials
+      - name: Apply a staged update and verify TDLib without runtime credentials
         run: |
-          $package = Join-Path $env:RUNNER_TEMP 'KomaruGram-Rust'
-          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'isolated-profile'
-          $client = Start-Process -FilePath "$package/KomaruGram.exe" -WorkingDirectory $package -ArgumentList '--check-tdlib' -WindowStyle Hidden -PassThru
-          if (-not $client.WaitForExit(60000) -or $client.ExitCode) { throw 'Packaged TDLib login test failed' }
-          $files = Get-ChildItem -LiteralPath $package -Force -Name | Sort-Object
-          if (($files -join ',') -cne 'KomaruGram.exe,Updater.exe') { throw 'Unexpected package contents' }
+          ./updater/test-package.ps1 -Package "$env:RUNNER_TEMP/KomaruGram-Rust"
 
       - name: Upload Windows x64 package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
