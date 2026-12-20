@@ -6,6 +6,12 @@ if (($files -join ',') -cne 'KomaruGram.exe,Updater.exe') {
     throw 'Unexpected package contents'
 }
 
+$image = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes("$Package/KomaruGram.exe"))
+if ($image.Contains('color_text_raster.hlsl') -or !$image.Contains('DXBC')) {
+    throw 'The packaged GPUI renderer needs embedded Direct3D shaders'
+}
+$image = $null
+
 $root = [IO.Directory]::CreateTempSubdirectory('KomaruGram update ').FullName
 $install = New-Item -ItemType Directory -Path "$root/client"
 $stage = New-Item -ItemType Directory -Path "$install/tupdates/temp" -Force
@@ -30,11 +36,13 @@ if (($installed -join ',') -cne ($files -join ',')) {
 $profilePath = $env:LOCALAPPDATA
 try {
     $env:LOCALAPPDATA = "$root/profile"
-    $client = Start-Process -FilePath "$install/KomaruGram.exe" -WorkingDirectory $install -ArgumentList '--check-tdlib' -WindowStyle Hidden -PassThru
-    if (-not $client.WaitForExit(60000) -or $client.ExitCode) {
-        throw 'Updated client TDLib login test failed'
+    foreach ($check in '--check-ui', '--check-tdlib') {
+        $client = Start-Process -FilePath "$install/KomaruGram.exe" -WorkingDirectory $install -ArgumentList $check -WindowStyle Hidden -PassThru
+        if (-not $client.WaitForExit(60000) -or $client.ExitCode) {
+            throw "Updated client failed $check with exit code $($client.ExitCode)"
+        }
     }
-    Write-Output 'Verified installed binaries, staging cleanup and TDLib startup.'
+    Write-Output 'Verified installed binaries, staging cleanup, GPUI window and TDLib startup.'
 } finally {
     $env:LOCALAPPDATA = $profilePath
 }

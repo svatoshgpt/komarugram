@@ -10,6 +10,7 @@ on:
       - 'Telegram/SourceFiles/_other/updater.h'
       - 'Telegram/SourceFiles/tests/test_updater_win.cpp'
       - 'Telegram/Resources/winrc/Updater.rc'
+      - 'Telegram/Resources/art/icon256.ico'
       - 'Telegram/lib_base'
       - '.github/workflows/check-rust-desktop.yml'
   workflow_dispatch:
@@ -36,6 +37,7 @@ jobs:
             Telegram/SourceFiles/_other
             Telegram/SourceFiles/tests
             Telegram/Resources/winrc
+            Telegram/Resources/art
 
       - name: Read the pinned base library revision
         id: base
@@ -56,6 +58,10 @@ jobs:
         run: |
           rustup default stable-x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/fxc.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$fxc) { throw 'Windows SDK shader compiler missing' }
+          "GPUI_FXC_PATH=$($fxc.FullName)" >> $env:GITHUB_ENV
           ./prepare-tdlib.ps1 -Destination "$env:RUNNER_TEMP/tdlib-x64"
           "KOMARU_TDLIB_DIR=$(Split-Path -Parent $env:KOMARU_TDJSON)" >> $env:GITHUB_ENV
 
@@ -101,7 +107,7 @@ jobs:
           if (-not $exe) { throw 'Desktop executable missing' }
           Copy-Item -LiteralPath $exe -Destination "$env:RUNNER_TEMP/KomaruGram-Rust/KomaruGram.exe"
 
-      - name: Apply a staged update and verify TDLib without runtime credentials
+      - name: Apply a staged update and verify the desktop window and TDLib
         run: |
           ./updater/test-package.ps1 -Package "$env:RUNNER_TEMP/KomaruGram-Rust"
 

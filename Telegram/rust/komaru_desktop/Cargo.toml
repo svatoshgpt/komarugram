@@ -4,6 +4,12 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[profile.dev.package.gpui]
+debug-assertions = false
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 [features]
 default = ["ui"]
 ui = ["dep:gpui"]

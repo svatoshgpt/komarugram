@@ -6,7 +6,11 @@ set(updater_sources
     "${telegram}/SourceFiles/_other/updater_win.cpp"
     "${telegram}/lib_base/base/platform/win/base_windows_safe_library.cpp"
 )
-add_executable(Updater WIN32 ${updater_sources} "${telegram}/Resources/winrc/Updater.rc")
+add_executable(Updater WIN32 ${updater_sources}
+    "${telegram}/Resources/winrc/Updater.rc"
+    "../icon.rc"
+)
+target_include_directories(Updater PRIVATE "${telegram}/Resources/art")
 add_executable(test_updater_win ${updater_sources} "${telegram}/SourceFiles/tests/test_updater_win.cpp")
 target_include_directories(test_updater_win PRIVATE "${telegram}/SourceFiles")
 foreach(target Updater test_updater_win)

@@ -70,6 +70,24 @@ fn window_options(cx: &App, width: f32, height: f32) -> WindowOptions {
 
 fn main() -> ExitCode {
     let mut args: Vec<_> = std::env::args_os().skip(1).collect();
+    #[cfg(windows)]
+    if args.len() == 1 && args[0] == "--check-ui" {
+        Application::new().run(|cx| {
+            let options = WindowOptions {
+                show: false,
+                focus: false,
+                ..window_options(cx, 950.0, 670.0)
+            };
+            if let Err(error) =
+                cx.open_window(options, |_, cx| cx.new(|cx| ChatWindow::new(None, cx)))
+            {
+                eprintln!("Could not open KomaruGram: {error:#}");
+                std::process::exit(1);
+            }
+            cx.quit();
+        });
+        return ExitCode::SUCCESS;
+    }
     #[cfg(all(windows, feature = "portable"))]
     if args.len() == 1 && args[0] == "--check-tdlib" {
         return match komaru_desktop::telegram::verify_login() {
