@@ -15,3 +15,5 @@ mod metadata;
 mod packs;
 mod rates;
 mod sqlite;
+
+pub use ffi::komaru_core_version as version;

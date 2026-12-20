@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, feature = "portable"), windows_subsystem = "windows")]
+
 mod chat_window;
 mod diagnostics;
 #[cfg(windows)]
@@ -67,7 +69,20 @@ fn window_options(cx: &App, width: f32, height: f32) -> WindowOptions {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let mut args: Vec<_> = std::env::args_os().skip(1).collect();
+    #[cfg(all(windows, feature = "portable"))]
+    if args.len() == 1 && args[0] == "--check-tdlib" {
+        return match komaru_desktop::telegram::verify_login() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.first().is_some_and(|flag| flag == "-noupdate") {
+        args.clear();
+    }
     if args.len() == 1 && args[0] == "--help" {
         println!("komaru_desktop [--live | --export [result.json] | --media-stats capture.csv]");
         return ExitCode::SUCCESS;

@@ -86,16 +86,22 @@ fn database_key(dir: &Path) -> Result<String, &'static str> {
 }
 
 fn app_credentials() -> Result<(i32, String), &'static str> {
-    let missing = "Задайте TDESKTOP_API_ID и TDESKTOP_API_HASH через prepare-tdlib.ps1 -PromptApi и перезапустите клиент";
-    let id = std::env::var("TDESKTOP_API_ID")
-        .ok()
-        .and_then(|s| s.parse::<i32>().ok())
-        .filter(|id| *id > 0)
-        .ok_or(missing)?;
-    let hash = std::env::var("TDESKTOP_API_HASH")
-        .ok()
-        .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or(missing)?;
+    #[cfg(feature = "portable")]
+    let (id, hash, missing) = (
+        env!("TDESKTOP_API_ID").to_owned(),
+        env!("TDESKTOP_API_HASH").to_owned(),
+        "Неверные параметры приложения в сборке KomaruGram",
+    );
+    #[cfg(not(feature = "portable"))]
+    let (id, hash, missing) = (
+        std::env::var("TDESKTOP_API_ID").unwrap_or_default(),
+        std::env::var("TDESKTOP_API_HASH").unwrap_or_default(),
+        "Задайте TDESKTOP_API_ID и TDESKTOP_API_HASH через prepare-tdlib.ps1 -PromptApi и перезапустите клиент",
+    );
+    let id = id.parse::<i32>().ok().filter(|id| *id > 0).ok_or(missing)?;
+    if hash.len() != 32 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(missing);
+    }
     Ok((id, hash))
 }
 
@@ -121,7 +127,7 @@ fn profile_parameters(dir: &Path, id: i32, hash: &str) -> Result<Value, &'static
         "use_file_database":true,"use_chat_info_database":true,"use_message_database":true,
         "use_test_dc":false,"use_secret_chats":false,"system_language_code":"ru",
         "device_model":"KomaruGram Desktop","system_version":"Windows",
-        "application_version":env!("CARGO_PKG_VERSION")
+        "application_version":format!("{} (core {})", env!("CARGO_PKG_VERSION"), komaru_core::version())
     }))
 }
 
@@ -139,6 +145,9 @@ pub(super) struct Client {
 
 impl Client {
     pub fn open() -> Result<Self, &'static str> {
+        #[cfg(feature = "portable")]
+        let path = super::bundle::library()?;
+        #[cfg(not(feature = "portable"))]
         let path = std::env::var_os("KOMARU_TDJSON")
             .map(PathBuf::from)
             .or_else(|| {
@@ -193,6 +202,55 @@ impl Client {
     }
 }
 
+#[cfg(any(test, feature = "portable"))]
+pub fn verify_login() -> Result<(), &'static str> {
+    let dir = tempfile::tempdir().map_err(|_| "Temporary profile unavailable")?;
+    let (id, hash) = if cfg!(feature = "portable")
+        || std::env::var_os("KOMARU_TEST_APP_CREDENTIALS").is_some()
+    {
+        app_credentials()?
+    } else {
+        (1, "0".repeat(32))
+    };
+    let mut params = profile_parameters(dir.path(), id, &hash)?;
+    params["use_test_dc"] = json!(true);
+    let client = super::Connection::with_parameters(move || Ok(params));
+    let events = client.events();
+    let mut session = super::Session::default();
+    let mut version = false;
+    let mut phone = false;
+    let mut closing = false;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while std::time::Instant::now() < deadline {
+        let event = match events.try_recv() {
+            Ok(result) => result?,
+            Err(async_channel::TryRecvError::Empty) => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                continue;
+            }
+            Err(async_channel::TryRecvError::Closed) => return Err("TDLib worker stopped"),
+        };
+        session.apply(&event);
+        version |= event["@type"] == "optionValueString";
+        phone |= session.stage == super::Stage::Phone;
+        if event["@type"] == "error" {
+            return Err("TDLib request failed");
+        }
+        if version && phone && !closing {
+            client.send(json!({"@type":"close"}))?;
+            closing = true;
+        }
+        if session.stage == super::Stage::Closed {
+            return if closing {
+                Ok(())
+            } else {
+                Err("Unexpected TDLib shutdown")
+            };
+        }
+    }
+    Err("TDLib handshake timed out")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,42 +270,6 @@ mod tests {
     #[test]
     #[ignore = "requires a local TDLib DLL"]
     fn native_handshake_and_close() {
-        let dir = std::env::temp_dir().join(format!("komaru-td-test-{}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
-        let (id, hash) = if std::env::var_os("KOMARU_TEST_APP_CREDENTIALS").is_some() {
-            app_credentials().expect("Missing Telegram application settings")
-        } else {
-            (1, "0".repeat(32))
-        };
-        let mut params = profile_parameters(&dir, id, &hash).unwrap();
-        params["use_test_dc"] = json!(true);
-        let client = super::super::Connection::with_parameters(move || Ok(params));
-        let events = client.events();
-        let mut session = super::super::Session::default();
-        let mut version = false;
-        let mut phone = false;
-        let mut closing = false;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-        while std::time::Instant::now() < deadline {
-            let Ok(result) = events.try_recv() else {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-                continue;
-            };
-            let event = result.unwrap();
-            session.apply(&event);
-            version |= event["@type"] == "optionValueString";
-            phone |= session.stage == super::super::Stage::Phone;
-            if (event["@type"] == "error" || version && phone) && !closing {
-                client.send(json!({"@type":"close"})).unwrap();
-                closing = true;
-            }
-            if session.stage == super::super::Stage::Closed {
-                drop(client);
-                fs::remove_dir_all(dir).unwrap();
-                assert!(closing && phone && version);
-                return;
-            }
-        }
-        panic!("TDLib handshake timed out");
+        verify_login().unwrap();
     }
 }

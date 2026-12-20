@@ -1,4 +1,6 @@
 mod auth;
+#[cfg(all(windows, feature = "portable"))]
+mod bundle;
 mod dialogs;
 mod history;
 #[cfg(windows)]
@@ -11,6 +13,8 @@ mod worker;
 pub use auth::Stage;
 pub use dialogs::Dialog;
 pub use history::{History, Row};
+#[cfg(all(windows, feature = "portable"))]
+pub use native::verify_login;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 #[cfg(windows)]
@@ -101,7 +105,7 @@ impl Session {
                 "PHONE_CODE_INVALID" | "CODE_INVALID" | "EMAIL_CODE_INVALID" => "Неверный код",
                 "PHONE_CODE_EXPIRED" => "Код истёк",
                 "PASSWORD_HASH_INVALID" => "Неверный пароль",
-                "API_ID_INVALID" => "Проверьте TDESKTOP_API_ID и TDESKTOP_API_HASH",
+                "API_ID_INVALID" => "Telegram отклонил параметры приложения",
                 _ if code == 429 => "Слишком много попыток. Попробуйте позже",
                 _ if extra["kind"] == "parameters" => "Не удалось открыть профиль TDLib",
                 _ if extra["kind"] == "send" => "Сообщение не отправлено",

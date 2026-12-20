@@ -2,20 +2,26 @@
 
 ## Telegram on Windows x64
 
-The standalone GPUI client uses the TDLib JSON interface. It runs without
-Qt and keeps its own Telegram session. Use an application ID and hash from
-[my.telegram.org](https://my.telegram.org) in the current PowerShell session.
-The client reads `TDESKTOP_API_ID` and `TDESKTOP_API_HASH` at runtime.
-The preparation script uses the current environment first and then checks
-`out/CMakeCache.txt`. Pass `-CMakeCache` to select another local cache.
-With `-PromptApi` it asks for missing settings locally and masks the hash.
-The values last for this shell session. Keep them out of source control.
+Extract both files from the Windows x64 GitHub Actions ZIP into an empty
+folder. Keep `Updater.exe` next to `KomaruGram.exe` and launch `KomaruGram.exe`.
+The GPUI client runs without Qt, Cargo or a setup script. It uses a separate
+Telegram session. The included Windows updater can apply staged updates.
+The Rust client does not yet download updates automatically.
 
-For the Windows x64 GitHub Actions package, extract the entire ZIP and run
-`Start-KomaruGram.ps1` in PowerShell. It verifies the bundled DLLs and prompts
-for missing application credentials locally. The package contains no API
-credentials or user sessions. If both variables are already set, launch
-`KomaruGram.exe` directly. The packaged client does not require Cargo or Qt.
+One GitHub Actions run builds and tests the Rust core, command line tools
+and client, builds the Windows updater and checks the final package.
+The portable build embeds the project's Telegram application ID and hash
+from GitHub Actions. They are recoverable from a distributed executable.
+The client stores the bundled TDLib 1.8.71 runtime under
+`%LOCALAPPDATA%\KomaruGram\Rust\tdlib-win-x64-1.8.71`. It checks each DLL
+against the embedded copy and replaces missing or damaged files on startup.
+
+## Local development
+
+The default development build reads `TDESKTOP_API_ID` and `TDESKTOP_API_HASH`
+at runtime. Obtain your own application settings at [my.telegram.org](https://my.telegram.org).
+The preparation script checks the current environment and `out/CMakeCache.txt`
+before prompting for missing values. Keep them out of source control.
 
 From the repository root with a Rust toolchain installed, run the following
 commands in the same PowerShell window.
