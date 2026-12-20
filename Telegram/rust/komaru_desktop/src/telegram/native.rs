@@ -1,0 +1,250 @@
+use base64::{Engine, engine::general_purpose::STANDARD};
+use libloading::os::windows::{
+    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, Library,
+};
+use serde_json::{Value, json};
+use std::ffi::{CStr, CString, c_char};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::ptr::{null, null_mut};
+use windows_sys::Win32::Foundation::LocalFree;
+use windows_sys::Win32::Security::Cryptography::*;
+
+fn protect(bytes: &mut [u8], encrypt: bool) -> Result<Vec<u8>, &'static str> {
+    let input = CRYPT_INTEGER_BLOB {
+        cbData: bytes
+            .len()
+            .try_into()
+            .map_err(|_| "Повреждён ключ профиля")?,
+        pbData: bytes.as_mut_ptr(),
+    };
+    let mut output = CRYPT_INTEGER_BLOB::default();
+    unsafe {
+        let ok = if encrypt {
+            CryptProtectData(
+                &input,
+                null(),
+                null(),
+                null(),
+                null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        } else {
+            CryptUnprotectData(
+                &input,
+                null_mut(),
+                null(),
+                null(),
+                null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        };
+        if ok == 0 || output.pbData.is_null() {
+            return Err("Не удалось открыть ключ профиля Windows");
+        }
+        let result = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
+        LocalFree(output.pbData.cast());
+        Ok(result)
+    }
+}
+
+fn database_key(dir: &Path) -> Result<String, &'static str> {
+    let path = dir.join("key.dpapi");
+    let key = match fs::read(&path) {
+        Ok(mut sealed) => protect(&mut sealed, false)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !dir.join("db").exists() => {
+            let mut key = vec![0; 32];
+            if unsafe {
+                BCryptGenRandom(
+                    null_mut(),
+                    key.as_mut_ptr(),
+                    32,
+                    BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+                )
+            } < 0
+            {
+                return Err("Не удалось создать ключ профиля");
+            }
+            let sealed = protect(&mut key, true)?;
+            fs::File::create_new(path)
+                .and_then(|mut file| {
+                    file.write_all(&sealed)?;
+                    file.sync_all()
+                })
+                .map_err(|_| "Не удалось сохранить ключ профиля")?;
+            key
+        }
+        _ => return Err("Нет доступа к ключу профиля"),
+    };
+    if key.len() != 32 {
+        return Err("Повреждён ключ профиля");
+    }
+    Ok(STANDARD.encode(key))
+}
+
+fn app_credentials() -> Result<(i32, String), &'static str> {
+    let missing = "Задайте TDESKTOP_API_ID и TDESKTOP_API_HASH через prepare-tdlib.ps1 -PromptApi и перезапустите клиент";
+    let id = std::env::var("TDESKTOP_API_ID")
+        .ok()
+        .and_then(|s| s.parse::<i32>().ok())
+        .filter(|id| *id > 0)
+        .ok_or(missing)?;
+    let hash = std::env::var("TDESKTOP_API_HASH")
+        .ok()
+        .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or(missing)?;
+    Ok((id, hash))
+}
+
+pub(super) fn parameters() -> Result<Value, &'static str> {
+    let (id, hash) = app_credentials()?;
+    let dir = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .ok_or("Не найден LOCALAPPDATA")?
+        .join("KomaruGram")
+        .join("Rust")
+        .join("tdlib");
+    profile_parameters(&dir, id, &hash)
+}
+
+fn profile_parameters(dir: &Path, id: i32, hash: &str) -> Result<Value, &'static str> {
+    fs::create_dir_all(dir).map_err(|_| "Не удалось создать папку профиля")?;
+    let path = dir.to_str().ok_or("Некорректный путь к профилю")?;
+    Ok(json!({
+        "@type":"setTdlibParameters", "api_id":id, "api_hash":hash,
+        "database_directory":format!("{path}/db"), "files_directory":format!("{path}/files"),
+        "database_encryption_key":database_key(dir)?,
+        "use_file_database":true,"use_chat_info_database":true,"use_message_database":true,
+        "use_test_dc":false,"use_secret_chats":false,"system_language_code":"ru",
+        "device_model":"KomaruGram Desktop","system_version":"Windows",
+        "application_version":env!("CARGO_PKG_VERSION")
+    }))
+}
+
+type SendFn = unsafe extern "C" fn(i32, *const c_char);
+type ReceiveFn = unsafe extern "C" fn(f64) -> *const c_char;
+type ExecuteFn = unsafe extern "C" fn(*const c_char) -> *const c_char;
+type CreateFn = unsafe extern "C" fn() -> i32;
+
+pub(super) struct Client {
+    id: i32,
+    send: SendFn,
+    receive: ReceiveFn,
+    _library: Library,
+}
+
+impl Client {
+    pub fn open() -> Result<Self, &'static str> {
+        let path = std::env::var_os("KOMARU_TDJSON")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .map(|p| p.with_file_name("tdjson.dll"))
+            })
+            .filter(|path| path.is_absolute())
+            .ok_or("Укажите полный путь к tdjson.dll")?;
+        let incompatible = "Несовместимая версия tdjson.dll";
+        unsafe {
+            let lib=Library::load_with_flags(path, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32)
+                .map_err(|_|"Не удалось загрузить tdjson.dll и её зависимости. Укажите полный путь в KOMARU_TDJSON")?;
+            let send = *lib.get::<SendFn>(b"td_send\0").map_err(|_| incompatible)?;
+            let receive = *lib
+                .get::<ReceiveFn>(b"td_receive\0")
+                .map_err(|_| incompatible)?;
+            let execute = *lib
+                .get::<ExecuteFn>(b"td_execute\0")
+                .map_err(|_| incompatible)?;
+            let create = *lib
+                .get::<CreateFn>(b"td_create_client_id\0")
+                .map_err(|_| incompatible)?;
+            execute(c"{\"@type\":\"setLogVerbosityLevel\",\"new_verbosity_level\":0}".as_ptr());
+            let client = Self {
+                id: create(),
+                send,
+                receive,
+                _library: lib,
+            };
+            client.send(&json!({"@type":"getOption","name":"version"}));
+            Ok(client)
+        }
+    }
+
+    pub fn send(&self, request: &Value) {
+        let s = CString::new(request.to_string()).expect("JSON escapes NUL");
+        unsafe { (self.send)(self.id, s.as_ptr()) }
+    }
+
+    pub fn receive(&mut self, timeout: f64) -> Option<Value> {
+        let ptr = unsafe { (self.receive)(timeout) };
+        if ptr.is_null() {
+            return None;
+        }
+        let event: Value =
+            serde_json::from_slice(unsafe { CStr::from_ptr(ptr) }.to_bytes()).ok()?;
+        (event["@client_id"] == self.id).then_some(event)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn protected_key_survives_restart_and_rejects_damage() {
+        let dir = std::env::temp_dir().join(format!("komaru-key-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let key = database_key(&dir).unwrap();
+        assert_eq!(database_key(&dir).unwrap(), key);
+        let path = dir.join("key.dpapi");
+        fs::write(&path, b"broken").unwrap();
+        assert!(database_key(&dir).is_err());
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires a local TDLib DLL"]
+    fn native_handshake_and_close() {
+        let dir = std::env::temp_dir().join(format!("komaru-td-test-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let (id, hash) = if std::env::var_os("KOMARU_TEST_APP_CREDENTIALS").is_some() {
+            app_credentials().expect("Missing Telegram application settings")
+        } else {
+            (1, "0".repeat(32))
+        };
+        let mut params = profile_parameters(&dir, id, &hash).unwrap();
+        params["use_test_dc"] = json!(true);
+        let client = super::super::Connection::with_parameters(move || Ok(params));
+        let events = client.events();
+        let mut session = super::super::Session::default();
+        let mut version = false;
+        let mut phone = false;
+        let mut closing = false;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while std::time::Instant::now() < deadline {
+            let Ok(result) = events.try_recv() else {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                continue;
+            };
+            let event = result.unwrap();
+            session.apply(&event);
+            version |= event["@type"] == "optionValueString";
+            phone |= session.stage == super::super::Stage::Phone;
+            if (event["@type"] == "error" || version && phone) && !closing {
+                client.send(json!({"@type":"close"})).unwrap();
+                closing = true;
+            }
+            if session.stage == super::super::Stage::Closed {
+                drop(client);
+                fs::remove_dir_all(dir).unwrap();
+                assert!(closing && phone && version);
+                return;
+            }
+        }
+        panic!("TDLib handshake timed out");
+    }
+}
