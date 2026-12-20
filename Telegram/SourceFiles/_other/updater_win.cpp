@@ -5,6 +5,13 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include <windows.h>
+#include <shellapi.h>
+
+#ifdef ShellExecute
+#undef ShellExecute // shellapi.h would rename the IShellDispatch2 method
+#endif // ShellExecute
+
 #include "updater.h"
 
 #include "base/platform/win/base_windows_safe_library.h"
@@ -15,10 +22,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <limits>
 #include <memory>
-
-#ifdef ShellExecute
-#undef ShellExecute // shellapi.h would rename the IShellDispatch2 method
-#endif // ShellExecute
 
 bool _debug = false;
 
