@@ -72,7 +72,7 @@ jobs:
           Remove-Item Env:KOMARU_TDJSON
           & "$package/KomaruGram.exe" --help
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:KOMARU_TDJSON = "$package/tdjson.dll"
+          $env:KOMARU_TDJSON = Join-Path $package.FullName 'tdjson.dll'
           & $env:KOMARU_TEST_EXE --ignored --exact telegram::native::tests::native_handshake_and_close
 
       - name: Upload Windows x64 package

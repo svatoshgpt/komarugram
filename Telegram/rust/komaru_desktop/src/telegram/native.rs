@@ -148,6 +148,9 @@ impl Client {
             })
             .filter(|path| path.is_absolute())
             .ok_or("Укажите полный путь к tdjson.dll")?;
+        let path = path
+            .canonicalize()
+            .map_err(|_| "Не найден файл tdjson.dll")?;
         let incompatible = "Несовместимая версия tdjson.dll";
         unsafe {
             let lib=Library::load_with_flags(path, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32)
