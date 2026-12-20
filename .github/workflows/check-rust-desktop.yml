@@ -1,4 +1,4 @@
-name: Check Rust desktop on Windows x64
+name: Build Rust desktop on Windows x64
 
 on:
   push:
@@ -21,7 +21,7 @@ jobs:
         shell: pwsh
         working-directory: Telegram/rust/komaru_desktop
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           sparse-checkout: Telegram/rust/komaru_desktop
@@ -52,5 +52,32 @@ jobs:
         run: |
           & $env:KOMARU_TEST_EXE --ignored --exact telegram::native::tests::native_handshake_and_close
 
-      - name: Check GPUI and the Rust client
-        run: cargo check --locked --all-targets
+      - name: Build and verify Windows x64 debug package
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: |
+          $records = cargo build --locked --bin komaru_desktop --target x86_64-pc-windows-msvc --message-format=json-render-diagnostics
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = $records | ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object { $_.target.name -eq 'komaru_desktop' -and $_.executable } |
+            Select-Object -ExpandProperty executable -First 1
+          if (-not $exe) { throw 'Desktop executable missing' }
+          $package = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/KomaruGram-Rust"
+          Copy-Item -LiteralPath $exe -Destination "$package/KomaruGram.exe"
+          foreach ($dll in 'tdjson.dll', 'libcrypto-3-x64.dll', 'libssl-3-x64.dll', 'libz.dll') {
+            Copy-Item -LiteralPath "$env:RUNNER_TEMP/tdlib-x64/$dll" -Destination $package
+          }
+          Copy-Item -LiteralPath README.md, prepare-tdlib.ps1, Start-KomaruGram.ps1 -Destination $package
+          Remove-Item Env:KOMARU_TDJSON
+          & "$package/KomaruGram.exe" --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:KOMARU_TDJSON = "$package/tdjson.dll"
+          & $env:KOMARU_TEST_EXE --ignored --exact telegram::native::tests::native_handshake_and_close
+
+      - name: Upload Windows x64 package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: KomaruGram-Rust-Windows-x64-Debug
+          path: ${{ runner.temp }}/KomaruGram-Rust/
+          if-no-files-found: error

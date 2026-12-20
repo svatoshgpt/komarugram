@@ -11,6 +11,12 @@ The preparation script uses the current environment first and then checks
 With `-PromptApi` it asks for missing settings locally and masks the hash.
 The values last for this shell session. Keep them out of source control.
 
+For the Windows x64 GitHub Actions package, extract the entire ZIP and run
+`Start-KomaruGram.ps1` in PowerShell. It verifies the bundled DLLs and prompts
+for missing application credentials locally. The package contains no API
+credentials or user sessions. If both variables are already set, launch
+`KomaruGram.exe` directly. The packaged client does not require Cargo or Qt.
+
 From the repository root with a Rust toolchain installed, run the following
 commands in the same PowerShell window.
 
