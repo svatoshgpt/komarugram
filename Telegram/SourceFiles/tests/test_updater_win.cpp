@@ -172,6 +172,29 @@ void TestReplaceSharedFile() {
 	DeleteFile(aside.c_str());
 }
 
+bool DisableDebugPrivilege() {
+	auto raw = HANDLE();
+	if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &raw)) {
+		return false;
+	}
+	const auto token = Handle(raw, &CloseHandle);
+	auto privileges = TOKEN_PRIVILEGES();
+	privileges.PrivilegeCount = 1;
+	if (!LookupPrivilegeValue(
+			nullptr,
+			SE_DEBUG_NAME,
+			&privileges.Privileges[0].Luid)) {
+		return false;
+	}
+	return AdjustTokenPrivileges(
+		token.get(),
+		FALSE,
+		&privileges,
+		0,
+		nullptr,
+		nullptr) != FALSE;
+}
+
 void TestProcess(const wchar_t *executable, bool force, bool denyTermination) {
 	const auto eventName = L"Local\\TelegramUpdaterTest-"
 		+ std::to_wstring(GetCurrentProcessId())
@@ -303,6 +326,7 @@ int wmain(int argc, wchar_t *argv[]) {
 			GetCurrentProcessId(),
 			CreationTime(GetCurrentProcess())) == ERROR_INVALID_PARAMETER,
 		"refuse to terminate updater itself");
+	Check(DisableDebugPrivilege(), "respect test child access permissions");
 	TestProcess(argv[0], false, false);
 	TestProcess(argv[0], true, false);
 	TestProcess(argv[0], false, true);
