@@ -72,6 +72,12 @@ void MarqueeLabel::setContextCopyText(const QString &copyText) {
 	_contextCopyText = copyText;
 }
 
+void MarqueeLabel::setElideOnOverflow(bool enabled) {
+	_elideOnOverflow = enabled;
+	refreshMarqueeState();
+	update();
+}
+
 void MarqueeLabel::setSelectable(bool selectable) {
 	if (_selectable == selectable) {
 		return;
@@ -151,8 +157,14 @@ float64 MarqueeLabel::linearMax() const {
 
 void MarqueeLabel::refreshMarqueeState() {
 	const auto was = _overflown;
-	_overflown = (_availableTextWidth > 0)
+	const auto clipped = (_availableTextWidth > 0)
 		&& (_text.maxWidth() > _availableTextWidth);
+	_overflown = clipped && !_elideOnOverflow;
+	if (_elideOnOverflow) {
+		setToolTip(clipped
+			? u"<span>"_q + _text.toString().toHtmlEscaped() + u"</span>"_q
+			: QString());
+	}
 	if (was != _overflown) {
 		_offset = 0.;
 		_edgeScroll.stop();
@@ -274,6 +286,7 @@ void MarqueeLabel::paintEvent(QPaintEvent *e) {
 		.palette = &_st.palette,
 		.now = crl::now(),
 		.selection = selection,
+		.elisionLines = _elideOnOverflow ? 1 : 0,
 	});
 }
 
@@ -451,7 +464,9 @@ Text::StateResult MarqueeLabel::getTextState(QPoint m) const {
 		return _text.getState({ x, m.y() }, _text.maxWidth(), request);
 	}
 	request.align = _st.align;
-	return _text.getState(m, width(), request);
+	return _elideOnOverflow
+		? _text.getStateElided(m, width(), request)
+		: _text.getState(m, width(), request);
 }
 
 Text::StateResult MarqueeLabel::dragActionUpdate() {

@@ -117,6 +117,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_widgets.h"
 #include "styles/style_window.h"
 
+#include <QtGui/QHelpEvent>
+#include <QtWidgets/QToolTip>
 #include <QtWidgets/QApplication>
 #include <QtCore/QMimeData>
 #include <unordered_map>
@@ -2268,6 +2270,37 @@ void InnerWidget::showPeerMenu() {
 		pos,
 		mapToGlobal(pos));
 	InnerWidget::contextMenuEvent(&event);
+}
+
+bool InnerWidget::eventHook(QEvent *e) {
+	if (e->type() == QEvent::ToolTip && !_dragging) {
+		const auto help = static_cast<QHelpEvent*>(e);
+		const auto show = [&](const Row *row, int top) {
+			const auto rect = row->elidedNameRect().translated(0, top);
+			if (!rect.contains(help->pos())) {
+				return false;
+			}
+			const auto text = row->entry()->chatListName().toHtmlEscaped();
+			QToolTip::showText(
+				help->globalPos(),
+				u"<span>"_q + text + u"</span>"_q,
+				this,
+				rect);
+			return true;
+		};
+		if (_state == WidgetState::Default && _selected
+			&& show(_selected, dialogsOffset() + _selected->top())) {
+			return true;
+		} else if (_state == WidgetState::Filtered
+			&& _filteredSelected >= 0
+			&& _filteredSelected < int(_filterResults.size())) {
+			const auto &item = _filterResults[_filteredSelected];
+			if (show(item.row, filteredOffset() + item.top)) {
+				return true;
+			}
+		}
+	}
+	return RpWidget::eventHook(e);
 }
 
 void InnerWidget::mouseMoveEvent(QMouseEvent *e) {

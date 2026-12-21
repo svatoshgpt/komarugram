@@ -86,6 +86,7 @@ public:
 	void setPremiumClickCallback(Fn<void()> callback);
 	void setOverrideStyle(const style::InfoPeerBadge *st);
 	[[nodiscard]] rpl::producer<> updated() const;
+	[[nodiscard]] int occupiedWidth() const;
 	void move(int left, int top, int bottom);
 
 	[[nodiscard]] Data::CustomEmojiSizeTag sizeTag() const;
@@ -98,6 +99,8 @@ public:
 	[[nodiscard]] Content clickedContent() const;
 
 private:
+	[[nodiscard]] int leftSkip() const;
+
 	const not_null<QWidget*> _parent;
 	const style::InfoPeerBadge &_st;
 	const style::InfoPeerBadge *_overrideSt = nullptr;

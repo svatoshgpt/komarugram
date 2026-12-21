@@ -74,6 +74,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_window.h"
 
 #include <QtGui/QWindow>
+#include <QtGui/QHelpEvent>
+#include <QtWidgets/QToolTip>
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -569,7 +571,24 @@ int TopBarWidget::resizeGetHeight(int newWidth) {
 	return st::topBarHeight;
 }
 
+bool TopBarWidget::eventHook(QEvent *e) {
+	if (e->type() == QEvent::ToolTip) {
+		const auto help = static_cast<QHelpEvent*>(e);
+		if (_elidedTitleRect.contains(help->pos())) {
+			const auto text = _title.toString().toHtmlEscaped();
+			QToolTip::showText(
+				help->globalPos(),
+				u"<span>"_q + text + u"</span>"_q,
+				this,
+				_elidedTitleRect);
+			return true;
+		}
+	}
+	return RpWidget::eventHook(e);
+}
+
 void TopBarWidget::paintEvent(QPaintEvent *e) {
+	_elidedTitleRect = {};
 	if (_animatingMode) {
 		return;
 	}
@@ -757,7 +776,15 @@ void TopBarWidget::paintTopBar(Painter &p) {
 				&& (history->peer == namePeer)
 				&& namePeer->isSpamMarked()),
 		});
-		namewidth -= badgeWidth;
+		namewidth = std::max(namewidth - badgeWidth, 0);
+		if (_title.maxWidth() > namewidth) {
+			_elidedTitleRect = style::rtlrect(
+				nameleft,
+				nametop + qRound(p.transform().dy()),
+				namewidth,
+				st::msgNameStyle.font->height,
+				width());
+		}
 
 		p.setPen(st::dialogsNameFg);
 		_title.draw(p, {

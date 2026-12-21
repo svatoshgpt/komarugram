@@ -540,6 +540,7 @@ TopBar::TopBar(
 
 	_title->setContextCopyText(tr::lng_profile_copy_fullname(tr::now));
 	_title->setSelectable(true);
+	_title->setElideOnOverflow(true);
 
 	auto badgeUpdates = rpl::producer<rpl::empty_value>();
 	if (_badge) {
@@ -2247,34 +2248,19 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 		titleMostLeft,
 		rect::m::sum::h(st::boxRowPadding),
 		progressCurrent);
-	const auto verifiedWidget = _verified ? _verified->widget() : nullptr;
-	const auto badgeWidget = _badge ? _badge->widget() : nullptr;
-	const auto botVerifyWidget = _botVerify ? _botVerify->widget() : nullptr;
-	const auto exteraWidget = _exteraBadge ? _exteraBadge->widget() : nullptr;
-	auto badgesWidth = 0;
-	if (verifiedWidget) {
-		badgesWidth += verifiedWidget->width();
-	}
-	if (badgeWidget) {
-		badgesWidth += badgeWidget->width();
-	}
-	if (botVerifyWidget) {
-		badgesWidth += botVerifyWidget->width();
-	}
-	if (verifiedWidget || badgeWidget) {
-		badgesWidth += st::infoVerifiedCheckPosition.x();
-	}
-	if (exteraWidget) {
-		badgesWidth += exteraWidget->width();
-	}
+	const auto botVerifySkip = (_botVerify && _botVerify->widget())
+		? _botVerify->occupiedWidth() + st::infoVerifiedCheckPosition.x()
+			+ LargeCustomEmojiMargins().left()
+		: 0;
+	const auto badgeWidth = _badge ? _badge->occupiedWidth() : 0;
+	const auto verifiedWidth = _verified ? _verified->occupiedWidth() : 0;
+	const auto badgesWidth = botVerifySkip + badgeWidth + verifiedWidth
+		+ (_exteraBadge ? _exteraBadge->occupiedWidth() : 0);
 	const auto titleWidth = width()
 		- interpolatedPadding
 		- reservedRight
 		- badgesWidth;
-
-	if (titleWidth > 0) {
-		_title->resizeToNaturalWidth(titleWidth);
-	}
+	_title->resizeToNaturalWidth(std::max(titleWidth, 0));
 
 	const auto titleTop = anim::interpolate(
 		_st.titleWithSubtitlePosition.y(),
@@ -2283,26 +2269,7 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 
 	const auto badgeTop = titleTop;
 	const auto badgeBottom = titleTop + _title->height();
-	const auto margins = LargeCustomEmojiMargins();
-
-	auto totalElementsWidth = _title->width();
-	const auto botVerifySkip = botVerifyWidget
-		? botVerifyWidget->width() + st::infoVerifiedCheckPosition.x()
-		: 0;
-	if (verifiedWidget) {
-		totalElementsWidth += verifiedWidget->width();
-	}
-	if (badgeWidget) {
-		totalElementsWidth += badgeWidget->width();
-	}
-	if (verifiedWidget || badgeWidget) {
-		totalElementsWidth += st::infoVerifiedCheckPosition.x();
-	}
-	if (exteraWidget) {
-		totalElementsWidth += exteraWidget->width();
-	}
-	totalElementsWidth += botVerifySkip;
-
+	const auto totalElementsWidth = _title->width() + badgesWidth;
 	auto titleLeft = anim::interpolate(
 		titleMostLeft,
 		(width() - totalElementsWidth) / 2,
@@ -2313,7 +2280,7 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 			titleLeft,
 			badgeTop,
 			badgeBottom);
-		titleLeft += margins.left() + botVerifySkip;
+		titleLeft += botVerifySkip;
 	}
 
 	_title->moveToLeft(titleLeft, titleTop);
@@ -2323,18 +2290,12 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 	}
 	if (_verified) {
 		_verified->move(
-			badgeLeft + (badgeWidget ? badgeWidget->width() : 0),
+			badgeLeft + badgeWidth,
 			badgeTop,
 			badgeBottom);
 	}
 	if (_exteraBadge) {
-		const auto exteraBadgeLeft = badgeLeft
-			+ (badgeWidget
-				? (st::infoVerifiedCheckPosition.x() + badgeWidget->width())
-				: 0)
-			+ (verifiedWidget
-				? (st::infoVerifiedCheckPosition.x() + verifiedWidget->width())
-				: 0);
+		const auto exteraBadgeLeft = badgeLeft + badgeWidth + verifiedWidth;
 		_exteraBadge->move(exteraBadgeLeft, badgeTop, badgeBottom);
 	}
 }

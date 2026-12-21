@@ -71,6 +71,9 @@ public:
 	PeerBadge();
 	~PeerBadge();
 
+	[[nodiscard]] static int StatusSize();
+	[[nodiscard]] static int StatusWidth();
+
 	struct Descriptor {
 		not_null<PeerData*> peer;
 		QRect rectForName;

@@ -337,8 +337,8 @@ void Badge::setContent(Content content) {
 		const auto icon = (_content.badge == BadgeType::Extera
 							   ? &st::infoExteraOfficialBadge
 							   : &st::infoExteraSupporterBadge);
-		const auto skip = st::lineWidth;
-		const auto iconGap = facesWidth ? st::lineWidth : 0;
+		const auto skip = facesWidth ? faceGap : st::lineWidth;
+		const auto iconGap = facesWidth ? faceGap : 0;
 		_view->resize(
 			skip + facesWidth + iconGap + icon->width(),
 			std::max(icon->height(), facesWidth ? faceSize : 0));
@@ -358,7 +358,7 @@ void Badge::setContent(Content content) {
 		}, _view->lifetime());
 	} break;
 	case BadgeType::Komaru: {
-		const auto skip = st::lineWidth;
+		const auto skip = faceGap;
 		_view->resize(skip + facesWidth, faceSize);
 		_view->paintRequest(
 		) | rpl::on_next([=, check = _view.data()]{
@@ -402,6 +402,21 @@ rpl::producer<> Badge::updated() const {
 	return _updated.events();
 }
 
+int Badge::leftSkip() const {
+	if (_content.badge == BadgeType::ExteraCustom) {
+		return st::dialogsPeerStatusSkip;
+	}
+	return (_emojiStatus
+		|| _content.badge == BadgeType::Premium
+		|| _content.badge == BadgeType::Verified)
+		? st().position.x()
+		: 0;
+}
+
+int Badge::occupiedWidth() const {
+	return _view ? leftSkip() + _view->width() : 0;
+}
+
 void Badge::move(int left, int top, int bottom) {
 	if (!_view) {
 		return;
@@ -410,13 +425,7 @@ void Badge::move(int left, int top, int bottom) {
 	const auto star = !_emojiStatus
 		&& (_content.badge == BadgeType::Premium
 			|| _content.badge == BadgeType::Verified);
-	const auto fake = !_emojiStatus && !star;
-	const auto skip = fake
-		? 0
-		: (_content.badge == BadgeType::ExteraCustom)
-		? st::lineWidth
-		: style.position.x();
-	const auto badgeLeft = left + skip;
+	const auto badgeLeft = left + leftSkip();
 	const auto badgeTop = top
 		+ (star
 			? style.position.y()
@@ -436,7 +445,7 @@ Badge::Content Badge::clickedContent() const {
 	const auto step = size + st::dialogsPeerStatusSkip;
 	const auto skip = (result.badge == BadgeType::ExteraCustom)
 		? 0
-		: st::lineWidth;
+		: st::dialogsPeerStatusSkip;
 	const auto x = _view->mapFromGlobal(QCursor::pos()).x();
 	if (x < skip) {
 		// The gap before the first face or status, next to the premium

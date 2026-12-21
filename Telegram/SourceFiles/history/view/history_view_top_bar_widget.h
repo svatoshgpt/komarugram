@@ -137,6 +137,7 @@ public:
 	void showPeerMenu();
 
 protected:
+	bool eventHook(QEvent *e) override;
 	void paintEvent(QPaintEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
 	void resizeEvent(QResizeEvent *e) override;
@@ -222,6 +223,7 @@ private:
 	std::unique_ptr<EmojiInteractionSeenAnimation> _emojiInteractionSeen;
 	rpl::lifetime _activeChatLifetime;
 
+	QRect _elidedTitleRect;
 	Ui::PeerBadge _titleBadge;
 	Ui::Text::String _title;
 	int _titleNameVersion = 0;

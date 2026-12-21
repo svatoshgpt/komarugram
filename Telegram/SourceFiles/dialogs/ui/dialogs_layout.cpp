@@ -475,6 +475,7 @@ void PaintRow(
 		BadgesState badgesState,
 		base::flags<Flag> flags,
 		PaintItemCallback &&paintItemCallback) {
+	row->setElidedNameRect({});
 	const auto supportMode = entry->session().supportMode();
 	if (supportMode) {
 		draft = nullptr;
@@ -1008,6 +1009,10 @@ void PaintRow(
 			: context.selected
 			? st::dialogsNameFgOver
 			: st::dialogsNameFg);
+		rectForName.setWidth(std::max(rectForName.width(), 0));
+		if (rowName.maxWidth() > rectForName.width()) {
+			row->setElidedNameRect(style::rtlrect(rectForName, context.width));
+		}
 		rowName.draw(p, {
 			.position = rectForName.topLeft(),
 			.availableWidth = rectForName.width(),

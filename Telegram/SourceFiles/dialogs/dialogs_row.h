@@ -47,6 +47,13 @@ public:
 	BasicRow();
 	virtual ~BasicRow();
 
+	void setElidedNameRect(QRect rect) const {
+		_elidedNameRect = rect;
+	}
+	[[nodiscard]] QRect elidedNameRect() const {
+		return _elidedNameRect;
+	}
+
 	virtual void paintUserpic(
 		Painter &p,
 		not_null<Entry*> entry,
@@ -75,6 +82,7 @@ public:
 	}
 
 private:
+	mutable QRect _elidedNameRect;
 	mutable Ui::PeerUserpicView _userpic;
 	mutable std::unique_ptr<Ui::RippleAnimation> _ripple;
 
