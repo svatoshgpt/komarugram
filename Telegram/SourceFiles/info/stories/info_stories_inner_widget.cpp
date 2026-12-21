@@ -309,17 +309,14 @@ void InnerWidget::createProfileTop() {
 
 	const auto skip = st::infoProfileSkip;
 	const auto user = _peer->asUser();
-	const auto hasNowPlayingSlot = (user && !user->isBot());
-	if (!hasNowPlayingSlot) {
-		Ui::AddSkip(_top, skip);
+	if (user && !user->isBot()) {
+		Profile::AddNowPlayingBlock(_top, _controller, user);
 	}
+	Ui::AddSkip(_top, skip);
 	auto blocks = Ui::VerticalBlocks(_top, {
 		.skip = skip,
 		.duration = st::infoSlideDuration,
 	});
-	if (hasNowPlayingSlot) {
-		Profile::AddNowPlayingBlock(_top, blocks, _controller, user, skip);
-	}
 	Profile::AddDetailsBlocks(
 		blocks,
 		_controller,

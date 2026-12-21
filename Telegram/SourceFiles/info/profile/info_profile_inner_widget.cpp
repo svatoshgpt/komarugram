@@ -224,16 +224,16 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 	}) | rpl::flatten_latest();
 }
 
-[[nodiscard]] Ui::VerticalBlocks::Part NowPlayingSection(
-		not_null<Ui::RpWidget*> parent,
+void AddNowPlayingSection(
+		not_null<Ui::VerticalLayout*> parent,
 		not_null<Controller*> controller,
 		not_null<UserData*> user,
 		rpl::producer<NowPlayingTrack> tracks,
 		rpl::producer<QImage> covers) {
-	// The stack only places separators by `shown`; a block hides itself.
-	auto wrap = object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
-		parent,
-		object_ptr<Ui::VerticalLayout>(parent));
+	const auto wrap = parent->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			parent,
+			object_ptr<Ui::VerticalLayout>(parent)));
 	const auto result = wrap->entity();
 	const auto track = wrap->lifetime().make_state<
 		rpl::variable<NowPlayingTrack>>(std::move(tracks));
@@ -269,7 +269,7 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 			st::boxRowPadding.left(),
 			st::infoProfileSkip / 2,
 			st::boxRowPadding.right(),
-			st::infoProfileSkip));
+			st::infoProfileSkip / 2));
 	button->setCornerRadius(st::roundRadiusLarge);
 	button->setPadding(st::ayuNowPlayingPadding);
 	button->setThemeColors(true);
@@ -422,17 +422,11 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 		});
 		button->setMeta(track->album, track->platform);
 	}, button->lifetime());
-	const auto shown = [=] {
-		return track->value() | rpl::map([](const NowPlayingTrack &track) {
+	wrap->setDuration(st::infoSlideDuration)->toggleOn(
+		track->value() | rpl::map([](const NowPlayingTrack &track) {
 			return track.has_value();
-		});
-	};
-	wrap->setDuration(st::infoSlideDuration)->toggleOn(shown());
+		}));
 	wrap->finishAnimating();
-	return {
-		.widget = std::move(wrap),
-		.shown = shown(),
-	};
 }
 
 [[nodiscard]] rpl::producer<bool> MembersInTabValue(not_null<PeerData*> peer) {
@@ -492,30 +486,19 @@ void AddUnofficialSecurityRiskWarning(
 
 void AddNowPlayingBlock(
 		not_null<Ui::VerticalLayout*> container,
-		Ui::VerticalBlocks &blocks,
 		not_null<Controller*> controller,
-		not_null<UserData*> user,
-		int topSkipHeight) {
+		not_null<UserData*> user) {
 	auto tracks = (user->isSelf()
 		? SelfTrackValue(user)
 		: OtherTrackValue(user)
 	) | rpl::start_spawning(container->lifetime());
 	auto covers = OfficialCoverValue(rpl::duplicate(tracks));
-	auto topSkip = container->add(
-		object_ptr<Ui::SlideWrap<Ui::FixedHeightWidget>>(
-			container,
-			object_ptr<Ui::FixedHeightWidget>(container, topSkipHeight)));
-	topSkip->toggleOn(
-		rpl::duplicate(tracks) | rpl::map([](const NowPlayingTrack &t) {
-			return !t.has_value();
-		}),
-		anim::type::instant);
-	blocks.add(NowPlayingSection(
+	AddNowPlayingSection(
 		container,
 		controller,
 		user,
 		std::move(tracks),
-		std::move(covers)));
+		std::move(covers));
 }
 InnerWidget::InnerWidget(
 	QWidget *parent,
@@ -575,9 +558,10 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 		&& !user->isBot()
 		&& !_topic
 		&& !_sublist;
-	if (!hasNowPlayingSlot) {
-		Ui::AddSkip(result.data(), skip);
+	if (hasNowPlayingSlot) {
+		AddNowPlayingBlock(result.data(), _controller, user);
 	}
+	Ui::AddSkip(result.data(), skip);
 	auto blocks = Ui::VerticalBlocks(result.data(), {
 		.skip = skip,
 		.duration = st::infoSlideDuration,
@@ -585,10 +569,6 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 	if (_topic && _topic->creating()) {
 		Ui::AddSkip(result.data(), skip);
 		return result;
-	}
-
-	if (hasNowPlayingSlot) {
-		AddNowPlayingBlock(result.data(), blocks, _controller, user, skip);
 	}
 
 	if (!_savedMessages) {

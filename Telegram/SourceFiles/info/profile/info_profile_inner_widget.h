@@ -136,10 +136,8 @@ private:
 
 void AddNowPlayingBlock(
 	not_null<Ui::VerticalLayout*> container,
-	Ui::VerticalBlocks &blocks,
 	not_null<Controller*> controller,
-	not_null<UserData*> user,
-	int topSkipHeight);
+	not_null<UserData*> user);
 
 } // namespace Profile
 } // namespace Info
