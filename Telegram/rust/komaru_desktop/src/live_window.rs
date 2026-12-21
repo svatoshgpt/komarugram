@@ -20,6 +20,9 @@ pub struct LiveWindow {
     messages: ListState,
     visible: Vec<Arc<komaru_desktop::telegram::Row>>,
     confirm_logout: bool,
+    choosing_country: bool,
+    selected_country: Option<usize>,
+    badges: crate::peer_name::Badges,
 }
 
 impl LiveWindow {
@@ -27,6 +30,41 @@ impl LiveWindow {
         let focus = cx.focus_handle();
         focus.focus(window);
         let connection = Connection::start();
+        cx.spawn(async move |view, cx| {
+            loop {
+                for developers in [true, false] {
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move { komaru_desktop::badges::fetch(developers) })
+                        .await;
+                    if view
+                        .update(cx, |shell, cx| {
+                            if let Some(list) = result {
+                                let slot = if developers {
+                                    &mut shell.badges.developers
+                                } else {
+                                    &mut shell.badges.supporters
+                                };
+                                if *slot != list {
+                                    *slot = list;
+                                    cx.notify();
+                                }
+                            }
+                        })
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+                cx.background_executor()
+                    .timer(Duration::from_secs(600))
+                    .await;
+                if view.upgrade().is_none() {
+                    return;
+                }
+            }
+        })
+        .detach();
         let events = connection.events();
         cx.spawn(async move |view, cx| {
             while let Ok(first) = events.recv().await {
@@ -56,6 +94,9 @@ impl LiveWindow {
             messages: ListState::new(0, ListAlignment::Bottom, px(240.0)),
             visible: Vec::new(),
             confirm_logout: false,
+            choosing_country: false,
+            selected_country: None,
+            badges: Default::default(),
         }
     }
 
@@ -81,6 +122,9 @@ impl LiveWindow {
             self.confirm_logout = false;
             self.search_mode = false;
             self.drafts.clear();
+            self.choosing_country = false;
+            self.selected_country = None;
+            self.session.request_countries();
         }
         if changed {
             self.refresh(cx);
@@ -89,6 +133,21 @@ impl LiveWindow {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         for request in self.session.take_requests() {
+            if request["@extra"]["kind"] == "auth"
+                && let Some(seq) = request["@extra"]["seq"].as_u64()
+            {
+                cx.spawn(async move |view, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_secs(30))
+                        .await;
+                    let _ = view.update(cx, |view, cx| {
+                        if view.session.expire_auth(seq) {
+                            cx.notify();
+                        }
+                    });
+                })
+                .detach();
+            }
             if let Err(message) = self.connection.send(request) {
                 self.session.error = Some(message.into());
                 self.session.busy = false;
@@ -174,73 +233,240 @@ impl LiveWindow {
         if self.search_mode {
             self.session.search(&self.editor.value);
             self.chats.reset(0);
-        } else if self.session.submit(&self.editor.value) {
+        } else if self.session.submit(&self.editor.value) && self.session.stage == Stage::Ready {
             self.editor = Editor::default();
         }
         self.refresh(cx);
     }
 
-    fn auth(&self, cx: &mut Context<Self>) -> Div {
-        let stage = self.session.stage;
-        let mut form = div()
-            .w(px(420.))
+    fn back(&mut self, cx: &mut Context<Self>) {
+        if self.choosing_country {
+            self.choosing_country = false;
+        } else {
+            self.session.back_to_phone();
+            self.editor = Editor::default();
+        }
+        self.refresh(cx);
+    }
+
+    fn countries(&self, cx: &mut Context<Self>) -> Div {
+        let rows = self
+            .session
+            .countries
+            .iter()
+            .enumerate()
+            .map(|(i, country)| {
+                div()
+                    .id(("country", i))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .cursor_pointer()
+                    .px_2()
+                    .py_2()
+                    .hover(|s| s.bg(rgb(0x232e3c)))
+                    .child(div().truncate().child(country.name.clone()))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_color(rgb(0x6ab3f3))
+                            .child(format!("+{}", country.code)),
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        let Some(country) = view.session.countries.get(i) else {
+                            return;
+                        };
+                        let digits = view
+                            .editor
+                            .value
+                            .chars()
+                            .filter(char::is_ascii_digit)
+                            .collect::<String>();
+                        let rest = view
+                            .phone_country()
+                            .and_then(|c| digits.strip_prefix(&c.code))
+                            .unwrap_or(&digits);
+                        let number = format!("+{} {}", country.code, rest);
+                        view.selected_country = Some(i);
+                        view.editor = Editor::default();
+                        view.editor.replace(None, &number, false);
+                        view.choosing_country = false;
+                        view.session.error = None;
+                        cx.notify();
+                    }))
+            });
+        div()
             .flex()
             .flex_col()
             .gap_3()
-            .p_6()
-            .rounded_xl()
-            .bg(rgb(0x202938))
-            .child(div().text_xl().child("Вход в Telegram"));
-        if stage != Stage::Unsupported || self.session.error.is_none() {
-            form = form.child(stage.prompt());
+            .child(div().text_xl().child("Выберите страну"))
+            .child(
+                div()
+                    .id("country-list")
+                    .overflow_y_scroll()
+                    .h(px(300.))
+                    .children(rows),
+            )
+            .child(
+                auth_link("cancel", "Назад").on_click(cx.listener(|view, _, _, cx| view.back(cx))),
+            )
+    }
+
+    fn phone_country(&self) -> Option<&komaru_desktop::telegram::Country> {
+        let digits = self
+            .editor
+            .value
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect::<String>();
+        self.session
+            .countries
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| digits.starts_with(&c.code))
+            .max_by_key(|(i, c)| {
+                (
+                    c.code.len(),
+                    Some(*i) == self.selected_country,
+                    std::cmp::Reverse(*i),
+                )
+            })
+            .map(|(_, c)| c)
+    }
+
+    fn auth(&self, cx: &mut Context<Self>) -> Div {
+        let stage = self.session.stage;
+        let busy = self.session.busy;
+        let outer = div()
+            .size_full()
+            .flex()
+            .justify_center()
+            .items_center()
+            .bg(rgb(0x17212b))
+            .px_4();
+        let mut form = div().flex().flex_col().w(px(302.)).gap_4();
+        if self.choosing_country {
+            return outer.child(form.child(self.countries(cx)));
+        }
+        let title = match stage {
+            Stage::Phone => "Ваш номер телефона",
+            Stage::Qr => "Вход по QR-коду",
+            Stage::Code | Stage::Email | Stage::EmailCode | Stage::Password => stage.prompt(),
+            _ => "KomaruGram",
+        };
+        if stage == Stage::Qr {
+            form = form.child(qr_code(self.session.qr_link.as_deref()));
+        }
+        form = form.child(
+            div()
+                .text_center()
+                .text_xl()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(title),
+        );
+        if title != stage.prompt() && (stage != Stage::Unsupported || self.session.error.is_none())
+        {
+            let hint = if stage == Stage::Phone {
+                "Выберите страну и введите свой номер телефона."
+            } else {
+                stage.prompt()
+            };
+            form = form.child(
+                div()
+                    .text_center()
+                    .text_color(rgb(0x8eabbf))
+                    .text_sm()
+                    .child(hint),
+            );
+        }
+        if stage == Stage::Phone && !self.session.countries.is_empty() {
+            let name = self
+                .phone_country()
+                .map(|c| c.name.as_str())
+                .unwrap_or("Выберите страну");
+            form = form.child(
+                div()
+                    .id("country")
+                    .flex()
+                    .justify_between()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(rgb(0x435665))
+                    .child(div().truncate().child(name.to_owned()))
+                    .child("⌄")
+                    .when(!busy, |s| {
+                        s.cursor_pointer().on_click(cx.listener(|view, _, _, cx| {
+                            view.choosing_country = true;
+                            cx.notify();
+                        }))
+                    }),
+            );
         }
         if matches!(
             stage,
             Stage::Phone | Stage::Code | Stage::Email | Stage::EmailCode | Stage::Password
         ) {
-            form = form.child(div().flex().child(self.input(cx))).child(
-                button(
-                    "submit",
-                    if self.session.busy {
+            form = form.child(div().flex().child(self.input(cx)));
+            form = form.child(
+                div()
+                    .id("submit")
+                    .h(px(44.))
+                    .rounded_lg()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(rgb(0xffffff))
+                    .bg(rgb(0x5288c1))
+                    .when(!busy, |s| {
+                        s.cursor_pointer()
+                            .hover(|s| s.bg(rgb(0x5b96d0)))
+                            .on_click(cx.listener(|view, _, _, cx| view.submit(cx)))
+                    })
+                    .child(if busy {
                         "Проверяем…"
                     } else {
-                        "Продолжить"
-                    },
-                )
-                .on_click(cx.listener(|view, _, _, cx| view.submit(cx))),
-            );
-        }
-        if stage == Stage::Phone && !self.session.busy {
-            form = form.child(button("qr", "Войти по QR-коду").on_click(cx.listener(
-                |view, _, _, cx| {
-                    view.session.qr_login();
-                    view.editor = Editor::default();
-                    view.refresh(cx);
-                },
-            )));
-        }
-        if stage == Stage::Qr {
-            form = form.child(qr_code(self.session.qr_link.as_deref()));
-        }
-        if self.session.resend_at.is_some() && !self.session.busy {
-            form = form.child(
-                button("resend", "Отправить код ещё раз").on_click(cx.listener(
-                    |view, _, _, cx| {
-                        view.session.resend();
-                        view.refresh(cx);
-                    },
-                )),
+                        "Далее"
+                    }),
             );
         }
         if let Some(message) = &self.session.error {
-            form = form.child(div().text_color(rgb(0xffad98)).child(message.clone()));
+            form = form.child(
+                div()
+                    .text_center()
+                    .text_sm()
+                    .text_color(rgb(0xffad98))
+                    .child(message.clone()),
+            );
         }
-        div()
-            .flex()
-            .flex_1()
-            .justify_center()
-            .items_center()
-            .child(form)
+        if !busy {
+            if stage == Stage::Phone {
+                form = form.child(auth_link("qr", "Войти по QR-коду").on_click(cx.listener(
+                    |view, _, _, cx| {
+                        view.session.qr_login();
+                        view.refresh(cx);
+                    },
+                )));
+            }
+            if self.session.resend_at.is_some() {
+                form = form.child(auth_link("resend", "Отправить код ещё раз").on_click(
+                    cx.listener(|view, _, _, cx| {
+                        view.session.resend();
+                        view.refresh(cx);
+                    }),
+                ));
+            }
+            if matches!(
+                stage,
+                Stage::Qr | Stage::Code | Stage::Email | Stage::EmailCode | Stage::Password
+            ) {
+                form = form.child(
+                    auth_link("phone", "Войти по номеру телефона")
+                        .on_click(cx.listener(|view, _, _, cx| view.back(cx))),
+                );
+            }
+        }
+        outer.child(form)
     }
 
     fn dialogs(&self, cx: &mut Context<Self>) -> Div {
@@ -257,10 +483,15 @@ impl LiveWindow {
                     .flex()
                     .justify_between()
                     .gap_2()
-                    .child(div().truncate().child(d.title.clone()));
+                    .child(
+                        shell
+                            .badges
+                            .name(("dialog-name", id as usize), &d.title, d.peer_id),
+                    );
                 if d.unread > 0 {
                     title = title.child(
                         div()
+                            .flex_shrink_0()
                             .text_sm()
                             .text_color(rgb(0x9fc6ff))
                             .child(d.unread.to_string()),
@@ -370,7 +601,11 @@ impl LiveWindow {
             .px_4()
             .py_2()
             .bg(rgb(0x202938))
-            .child(div().truncate().child(chat.title.clone()));
+            .gap_2()
+            .child(
+                self.badges
+                    .name(("header-name", h.chat as usize), &chat.title, chat.peer_id),
+            );
         if h.loading {
             header = header.child("Загрузка…");
         } else if !h.end {
@@ -424,11 +659,20 @@ impl LiveWindow {
                     .rounded_lg()
                     .bg(rgb(if row.outgoing { 0x29466a } else { 0x273141 }));
                 if let Some(name) = sender {
+                    let peer = if row.outgoing {
+                        None
+                    } else {
+                        row.user.or_else(|| {
+                            row.sender_chat
+                                .and_then(|id| shell.session.dialogs.get(&id)?.peer_id)
+                        })
+                    };
                     bubble = bubble.child(
-                        div()
+                        shell
+                            .badges
+                            .name(("sender-name", row.id as usize), name, peer)
                             .text_sm()
-                            .text_color(rgb(0xa6c8ff))
-                            .child(name.to_owned()),
+                            .text_color(rgb(0xa6c8ff)),
                     );
                 }
                 div()
@@ -529,6 +773,16 @@ impl Render for LiveWindow {
                 .child(self.history(cx)),
         )
     }
+}
+
+fn auth_link(id: &'static str, label: &'static str) -> gpui::Stateful<Div> {
+    div()
+        .id(id)
+        .text_center()
+        .text_color(rgb(0x6ab3f3))
+        .cursor_pointer()
+        .hover(|s| s.underline())
+        .child(label)
 }
 
 fn button(id: &'static str, label: &'static str) -> gpui::Stateful<Div> {

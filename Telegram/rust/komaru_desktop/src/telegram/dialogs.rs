@@ -3,6 +3,7 @@ use super::*;
 #[derive(Default)]
 pub struct Dialog {
     pub title: String,
+    pub peer_id: Option<i64>,
     pub unread: u64,
     pub preview: String,
     pub(super) last_id: i64,
@@ -147,8 +148,13 @@ impl Session {
     pub(super) fn update_dialog(&mut self, kind: &str, event: &Value) -> bool {
         if kind == "updateNewChat" {
             let chat = &event["chat"];
+            let kind = &chat["type"];
             let mut d = Dialog {
                 title: text(&chat["title"]).to_owned(),
+                peer_id: kind["user_id"]
+                    .as_i64()
+                    .or_else(|| kind["supergroup_id"].as_i64())
+                    .or_else(|| kind["basic_group_id"].as_i64()),
                 unread: chat["unread_count"].as_u64().unwrap_or_default(),
                 ..Default::default()
             };

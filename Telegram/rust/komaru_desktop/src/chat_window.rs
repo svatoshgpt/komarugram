@@ -38,7 +38,9 @@ impl ChatWindow {
         let ArchiveState::Loaded(archive) = &self.archive else {
             return;
         };
-        if index != self.selected && let Some(chat) = archive.conversations.get(index) {
+        if index != self.selected
+            && let Some(chat) = archive.conversations.get(index)
+        {
             self.selected = index;
             self.messages = ListState::new(chat.messages.len(), ListAlignment::Bottom, px(240.0));
             cx.notify();
@@ -86,8 +88,7 @@ impl ChatWindow {
                             .conversations
                             .first()
                             .map_or(0, |chat| chat.messages.len());
-                        window.messages =
-                            ListState::new(count, ListAlignment::Bottom, px(240.0));
+                        window.messages = ListState::new(count, ListAlignment::Bottom, px(240.0));
                         ArchiveState::Loaded(Arc::new(archive))
                     }
                     Err(error) => {
@@ -118,9 +119,16 @@ impl ChatWindow {
                 .py_2()
                 .rounded_md()
                 .overflow_hidden()
-                .bg(rgb(if selected == index { 0x30456a } else { 0x1a202a }))
+                .bg(rgb(if selected == index {
+                    0x30456a
+                } else {
+                    0x1a202a
+                }))
                 .hover(|style| style.bg(rgb(0x273650)))
-                .child(div().child(chat.title.clone()))
+                .child(crate::peer_name::label(
+                    ("archive-title", index),
+                    &chat.title,
+                ))
                 .child(
                     div()
                         .text_xs()
@@ -138,7 +146,8 @@ impl ChatWindow {
             let archive = Arc::clone(archive);
             div().size_full().child(
                 list(self.messages.clone(), move |index, _, _| {
-                    message_row(&archive.conversations[selected].messages[index]).into_any_element()
+                    message_row(&archive.conversations[selected].messages[index], index)
+                        .into_any_element()
                 })
                 .size_full(),
             )
@@ -167,7 +176,7 @@ impl ChatWindow {
                             .py_3()
                             .text_lg()
                             .bg(rgb(0x202938))
-                            .child(chat.title.clone()),
+                            .child(crate::peer_name::label("archive-header", &chat.title)),
                     )
                     .child(div().flex().flex_1().min_h_0().child(history)),
             )
@@ -223,7 +232,7 @@ fn notice(text: impl Into<gpui::SharedString>) -> Div {
         .child(text.into())
 }
 
-fn message_row(message: &Message) -> Div {
+fn message_row(message: &Message, index: usize) -> Div {
     let mut bubble = div()
         .flex()
         .flex_col()
@@ -233,7 +242,9 @@ fn message_row(message: &Message) -> Div {
         .bg(rgb(0x273141));
     if let Some(sender) = &message.sender {
         bubble = bubble.child(
-            div().text_sm().text_color(rgb(0xa6c8ff)).child(sender.clone()),
+            crate::peer_name::label(("archive-sender", index), sender)
+                .text_sm()
+                .text_color(rgb(0xa6c8ff)),
         );
     }
     if !message.text.is_empty() {
@@ -241,7 +252,10 @@ fn message_row(message: &Message) -> Div {
     }
     if let Some(action) = &message.action {
         bubble = bubble.child(
-            div().text_sm().text_color(rgb(0xafbdd0)).child(action.clone()),
+            div()
+                .text_sm()
+                .text_color(rgb(0xafbdd0))
+                .child(action.clone()),
         );
     }
     if let Some(attachment) = &message.attachment {

@@ -214,7 +214,7 @@ pub fn verify_login() -> Result<(), &'static str> {
     };
     let mut params = profile_parameters(dir.path(), id, &hash)?;
     params["use_test_dc"] = json!(true);
-    let client = super::Connection::with_parameters(move || Ok(params));
+    let client = super::Connection::with_parameters(move || Ok(params.clone()));
     let events = client.events();
     let mut session = super::Session::default();
     let mut version = false;

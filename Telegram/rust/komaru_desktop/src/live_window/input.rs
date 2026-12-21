@@ -42,7 +42,7 @@ impl Editor {
                 .next()
                 .map_or(0, char::len_utf8)
     }
-    fn replace(&mut self, range: Option<Range<usize>>, s: &str, mark: bool) {
+    pub(super) fn replace(&mut self, range: Option<Range<usize>>, s: &str, mark: bool) {
         let range = range
             .map(|r| self.bytes(r))
             .or(self.marked.take())
@@ -68,6 +68,8 @@ impl LiveWindow {
                 "•".repeat(editor.value[..editor.caret].chars().count()),
                 "•".repeat(editor.value[editor.caret..].chars().count())
             )
+        } else if editor.value.is_empty() && self.session.stage == Stage::Phone {
+            "+│".to_owned()
         } else if editor.value.is_empty() && self.session.stage == Stage::Ready {
             if self.search_mode {
                 "│ Название или @имя".to_owned()
@@ -85,10 +87,13 @@ impl LiveWindow {
             .relative()
             .flex_1()
             .min_w_0()
-            .bg(rgb(0x121923))
-            .rounded_md()
             .py_2()
-            .px_3()
+            .when(self.session.stage == Stage::Ready, |s| {
+                s.bg(rgb(0x121923)).rounded_md().px_3()
+            })
+            .when(self.session.stage != Stage::Ready, |s| {
+                s.border_b_2().border_color(rgb(0x6ab3f3))
+            })
             .child(display)
             .child(
                 canvas(
@@ -103,6 +108,7 @@ impl LiveWindow {
     }
     fn editable(&self) -> bool {
         !self.session.busy
+            && !self.choosing_country
             && match self.session.stage {
                 Stage::Ready => self.search_mode || self.session.history.chat != 0,
                 Stage::Phone | Stage::Code | Stage::Email | Stage::EmailCode | Stage::Password => {
@@ -118,6 +124,18 @@ impl LiveWindow {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if event.keystroke.key == "escape"
+            && !self.session.busy
+            && self.editor.marked.is_none()
+            && (self.choosing_country
+                || matches!(
+                    self.session.stage,
+                    Stage::Qr | Stage::Code | Stage::Email | Stage::EmailCode | Stage::Password
+                ))
+        {
+            self.back(cx);
+            return;
+        }
         if !self.editable() || self.editor.marked.is_some() {
             return;
         }

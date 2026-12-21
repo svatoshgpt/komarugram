@@ -11,6 +11,7 @@ on:
       - 'Telegram/SourceFiles/tests/test_updater_win.cpp'
       - 'Telegram/Resources/winrc/Updater.rc'
       - 'Telegram/Resources/art/icon256.ico'
+      - 'Telegram/Resources/art/ayu/komaru*.svg'
       - 'Telegram/lib_base'
       - '.github/workflows/check-rust-desktop.yml'
   workflow_dispatch:

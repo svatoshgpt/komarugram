@@ -4,6 +4,7 @@ mod chat_window;
 mod diagnostics;
 #[cfg(windows)]
 mod live_window;
+mod peer_name;
 
 use chat_window::ChatWindow;
 use diagnostics::MediaDiagnostics;
@@ -72,7 +73,7 @@ fn main() -> ExitCode {
     let mut args: Vec<_> = std::env::args_os().skip(1).collect();
     #[cfg(windows)]
     if args.len() == 1 && args[0] == "--check-ui" {
-        Application::new().run(|cx| {
+        Application::new().with_assets(peer_name::Art).run(|cx| {
             let options = WindowOptions {
                 show: false,
                 focus: false,
@@ -82,6 +83,20 @@ fn main() -> ExitCode {
                 cx.open_window(options, |_, cx| cx.new(|cx| ChatWindow::new(None, cx)))
             {
                 eprintln!("Could not open KomaruGram: {error:#}");
+                std::process::exit(1);
+            }
+            let options = WindowOptions {
+                show: false,
+                focus: false,
+                ..window_options(cx, 480.0, 320.0)
+            };
+            let sample =
+                cx.open_window(options, |_, cx| cx.new(|_| peer_name::NameCheck::default()));
+            if !sample
+                .and_then(|window| window.read(cx).map(|view| view.passed()))
+                .unwrap_or(false)
+            {
+                eprintln!("Peer name layout check failed");
                 std::process::exit(1);
             }
             cx.quit();
@@ -109,7 +124,8 @@ fn main() -> ExitCode {
         eprintln!("komaru_desktop [--live | --export [result.json] | --media-stats capture.csv]");
         return ExitCode::FAILURE;
     };
-    Application::new().run(move |cx: &mut App| {
+    let application = Application::new().with_assets(peer_name::Art);
+    application.run(move |cx: &mut App| {
         let result = match launch {
             #[cfg(windows)]
             Launch::Live => cx

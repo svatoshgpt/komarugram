@@ -10,7 +10,7 @@ mod tests;
 #[cfg(windows)]
 mod worker;
 
-pub use auth::Stage;
+pub use auth::{Country, Stage};
 pub use dialogs::Dialog;
 pub use history::{History, Row};
 #[cfg(all(windows, feature = "portable"))]
@@ -38,6 +38,7 @@ pub struct Session {
     pub stage: Stage,
     pub busy: bool,
     pub qr_link: Option<String>,
+    pub countries: Vec<Country>,
     pub resend_at: Option<std::time::Instant>,
     pub error: Option<String>,
     pub connection: &'static str,
@@ -61,6 +62,12 @@ impl Session {
         let error = event["@type"] == "error";
         let code = number(&event["code"]);
         match text(&extra["kind"]) {
+            "countries" => {
+                if !error && self.stage == Stage::Phone {
+                    self.countries = auth::countries(&event["countries"]);
+                }
+                return;
+            }
             "auth" if extra["seq"] == self.auth_sequence => self.busy = false,
             "parameters" if error => self.stage = Stage::Unsupported,
             "logout" => self.busy = false,

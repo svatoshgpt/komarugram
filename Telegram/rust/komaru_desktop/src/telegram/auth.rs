@@ -1,6 +1,32 @@
 use super::*;
 use std::time::{Duration, Instant};
 
+pub struct Country {
+    pub name: String,
+    pub code: String,
+}
+
+pub(super) fn countries(data: &Value) -> Vec<Country> {
+    let mut result = Vec::new();
+    for country in data.as_array().into_iter().flatten() {
+        let name = text(&country["name"]);
+        if name.is_empty() || country["is_hidden"] == true {
+            continue;
+        }
+        for code in country["calling_codes"].as_array().into_iter().flatten() {
+            let code = text(code);
+            if !code.is_empty() && code.bytes().all(|c| c.is_ascii_digit()) {
+                result.push(Country {
+                    name: name.into(),
+                    code: code.into(),
+                });
+            }
+        }
+    }
+    result.sort_by(|a, b| a.name.cmp(&b.name));
+    result
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum Stage {
     #[default]
@@ -40,6 +66,46 @@ impl Stage {
 }
 
 impl Session {
+    pub fn request_countries(&mut self) {
+        if self.stage == Stage::Phone && self.countries.is_empty() {
+            self.requests
+                .push(json!({"@type":"getCountries","@extra":{"kind":"countries"}}));
+        }
+    }
+
+    pub fn expire_auth(&mut self, sequence: u64) -> bool {
+        if self.busy && self.auth_sequence == sequence && self.stage != Stage::Ready {
+            self.auth_sequence += 1;
+            self.busy = false;
+            self.error =
+                Some("Telegram не ответил. Проверьте соединение и повторите попытку.".into());
+            return true;
+        }
+        false
+    }
+
+    pub fn back_to_phone(&mut self) {
+        if self.busy {
+            return;
+        }
+        if self.stage == Stage::Qr {
+            self.stage = Stage::Starting;
+            self.qr_link = None;
+            self.requests.push(json!({"@type":"restartQrLogin"}));
+        } else if matches!(
+            self.stage,
+            Stage::Code | Stage::Email | Stage::EmailCode | Stage::Password
+        ) {
+            self.stage = Stage::Phone;
+            self.resend_at = None;
+            self.request_countries();
+        } else {
+            return;
+        }
+        self.auth_sequence += 1;
+        self.error = None;
+    }
+
     fn authenticate(&mut self, mut request: Value) {
         self.busy = true;
         self.error = None;
@@ -49,13 +115,26 @@ impl Session {
     }
 
     pub fn submit(&mut self, input: &str) -> bool {
-        if self.busy || input.is_empty() {
+        if self.busy
+            || input.is_empty()
+            || (input.trim().is_empty() && self.stage != Stage::Password)
+        {
             return false;
         }
         let value = input.trim();
         let request = match self.stage {
             Stage::Phone => {
-                json!({"@type":"setAuthenticationPhoneNumber","phone_number":value,"settings":{"@type":"phoneNumberAuthenticationSettings"}})
+                let raw = value.strip_prefix('+').unwrap_or(value);
+                let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
+                if !(3..=15).contains(&digits.len())
+                    || raw.chars().any(|c| {
+                        !c.is_ascii_digit() && !c.is_whitespace() && !matches!(c, '(' | ')' | '-')
+                    })
+                {
+                    self.error = Some("Введите номер телефона с кодом страны".into());
+                    return false;
+                }
+                json!({"@type":"setAuthenticationPhoneNumber","phone_number":format!("+{digits}"),"settings":{"@type":"phoneNumberAuthenticationSettings"}})
             }
             Stage::Email => json!({"@type":"setAuthenticationEmailAddress","email_address":value}),
             Stage::EmailCode => {
@@ -160,6 +239,7 @@ impl Session {
         self.busy = false;
         self.error = None;
         if next == Stage::Ready {
+            self.countries.clear();
             self.load_more();
         }
     }

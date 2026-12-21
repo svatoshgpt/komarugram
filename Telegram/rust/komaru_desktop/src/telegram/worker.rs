@@ -19,7 +19,7 @@ impl Connection {
         Self::with_parameters(parameters)
     }
 
-    pub(super) fn with_parameters(config: impl FnOnce() -> Event + Send + 'static) -> Self {
+    pub(super) fn with_parameters(config: impl Fn() -> Event + Send + 'static) -> Self {
         let (commands, rx) = mpsc::sync_channel(64);
         let (tx, events) = async_channel::bounded(256);
         let worker = thread::spawn(move || {
@@ -61,16 +61,22 @@ impl Drop for Connection {
 fn run(
     rx: Receiver<Value>,
     tx: &async_channel::Sender<Event>,
-    config: impl FnOnce() -> Event,
+    config: impl Fn() -> Event,
 ) -> Result<(), &'static str> {
     let _active = ACTIVE.try_lock().map_err(|_| "TDLib уже запущена")?;
     let mut params = Some(config()?);
     let mut client = Client::open()?;
     let mut closing = false;
+    let mut restart = false;
     let mut timeout = WAIT_SECONDS;
     loop {
         if !closing {
             match rx.try_recv() {
+                Ok(command) if command["@type"] == "restartQrLogin" => {
+                    restart = true;
+                    closing = true;
+                    client.send(&json!({"@type":"close"}));
+                }
                 Ok(command) => {
                     client.send(&command);
                     timeout = 0.0;
@@ -89,6 +95,13 @@ fn run(
         timeout = 0.0;
         let auth = &event["authorization_state"]["@type"];
         if auth == "authorizationStateClosed" {
+            if restart && !tx.is_closed() {
+                params = Some(config()?);
+                client = Client::open()?;
+                restart = false;
+                closing = false;
+                continue;
+            }
             let _ = tx.send_blocking(Ok(event));
             return Ok(());
         }

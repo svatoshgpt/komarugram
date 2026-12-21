@@ -32,6 +32,61 @@ fn history(s: &mut Session, id: i64) -> Value {
 }
 
 #[test]
+fn phone_request_can_be_retried_after_timeout() {
+    let mut s = Session::default();
+    state(&mut s, "WaitPhoneNumber");
+    assert!(!s.submit("+1-23abc"));
+    assert!(s.take_requests().is_empty());
+    assert!(s.submit("+1 (234) 567-89"));
+    let first = s.take_requests().pop().unwrap();
+    assert_eq!(first["phone_number"], "+123456789");
+    let seq = first["@extra"]["seq"].as_u64().unwrap();
+    assert!(s.expire_auth(seq));
+    assert!(!s.busy && s.error.is_some());
+    assert!(s.submit("123456789"));
+    assert!(!s.expire_auth(seq));
+    s.apply(&json!({"@type":"error","code":400,"@extra":first["@extra"]}));
+    assert!(s.busy && s.error.is_none());
+    state(&mut s, "WaitCode");
+    s.back_to_phone();
+    assert_eq!(s.stage, Stage::Phone);
+    assert!(!s.busy);
+}
+
+#[test]
+fn country_picker_skips_hidden_and_malformed_calling_codes() {
+    let mut s = Session::default();
+    state(&mut s, "WaitPhoneNumber");
+    s.request_countries();
+    let request = s.take_requests().pop().unwrap();
+    assert_eq!(request["@type"], "getCountries");
+    s.apply(
+        &json!({"@type":"countries","@extra":request["@extra"], "countries":[
+            {"name":"B","calling_codes":["7","bad"]},
+            {"name":"A","calling_codes":["1","2"]},
+            {"name":"C","calling_codes":["3"],"is_hidden":true}
+        ]}),
+    );
+    assert_eq!(s.countries.len(), 3);
+    assert_eq!(s.countries[0].name, "A");
+    assert_eq!(s.countries[2].code, "7");
+    state(&mut s, "WaitOtherDeviceConfirmation");
+    s.back_to_phone();
+    assert_eq!(s.take_requests()[0]["@type"], "restartQrLogin");
+    state(&mut s, "WaitPhoneNumber");
+    s.request_countries();
+    assert!(s.take_requests().is_empty());
+}
+
+#[test]
+fn badge_lookup_uses_the_peer_instead_of_the_chat_id() {
+    let mut s = ready();
+    s.apply(&json!({"@type":"updateNewChat", "chat":{"id":-111, "type":{"@type":"chatTypeSupergroup","supergroup_id":55}}}));
+    assert_eq!(s.dialogs[&-111].peer_id, Some(55));
+    assert_eq!(s.dialogs[&1].peer_id, None);
+}
+
+#[test]
 fn login_steps_are_correlated_and_secrets_are_not_trimmed() {
     let mut s = Session::default();
     state(&mut s, "WaitPhoneNumber");
