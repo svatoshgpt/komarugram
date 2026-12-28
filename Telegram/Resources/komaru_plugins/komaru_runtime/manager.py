@@ -60,6 +60,7 @@ class Record:
         self.go = None
         self.error = ""
         self.send_hook = False
+        self.send_hook_priority = 0
         self.update_hooks = []
         self.tasks = set()
         self.telethon_handlers = []
@@ -96,19 +97,25 @@ class Record:
         if not name:
             return {}
         path = os.path.join(self.dir, name)
-        candidates = []
         if os.path.isdir(path):
-            for lang in ("en", "ru"):
-                for ext in (".yml", ".yaml", ".json"):
-                    candidates.append(os.path.join(path, "strings_" + lang + ext))
-        else:
-            candidates.append(path)
-        result = {}
-        for candidate in reversed(candidates):
-            if os.path.isfile(candidate):
-                with open(candidate, "rb") as f:
-                    result.update(metamod.parse_mapping(candidate, f.read()))
-        return result
+            by_lang = {}
+            for entry in sorted(os.listdir(path)):
+                full = os.path.join(path, entry)
+                if not os.path.isfile(full):
+                    continue
+                stem, ext = os.path.splitext(entry)
+                if ext.lower() not in (".yml", ".yaml", ".json"):
+                    continue
+                lang = stem[len("strings_"):] if stem.startswith("strings_") else stem
+                with open(full, "rb") as f:
+                    data = metamod.parse_mapping(full, f.read())
+                if isinstance(data, dict):
+                    by_lang.setdefault(lang, {}).update(data)
+            return by_lang
+        if os.path.isfile(path):
+            with open(path, "rb") as f:
+                return metamod.parse_mapping(path, f.read())
+        return {}
 
     def unsupported(self, what):
         if what not in self._unsupported:
@@ -188,6 +195,7 @@ class Manager:
         self.state = {"enabled": {}, "settings": {}, "crashed": {}}
         self._update_clients = set()
         self._changed_pending = False
+        self._alerts = {}
         # Plugins the user let read and change messages, from the client.
         self.allowed_updates = set()
         self.allowed_send_hook = set()
@@ -445,16 +453,26 @@ class Manager:
         spec = importlib.util.spec_from_file_location(name, main)
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module
-        with context.running(record):
-            spec.loader.exec_module(module)
-            plugin_class = self._find_plugin_class(module)
-            if plugin_class is None:
-                raise RuntimeError("The plugin has no BasePlugin subclass")
-            instance = plugin_class()
-            record.instance = instance
-            instance.on_plugin_load()
-            from base_plugin import AppEvent
-            instance.on_app_event(AppEvent.START)
+        from extera_utils import lifecycle
+        lifecycle.begin(record.id)
+        try:
+            with context.running(record), lifecycle.plugin_context(record.id):
+                spec.loader.exec_module(module)
+                plugin_class = self._find_plugin_class(module)
+                if plugin_class is None:
+                    raise RuntimeError("The plugin has no BasePlugin subclass")
+                instance = plugin_class()
+                instance.enabled = True
+                instance.initialized = True
+                record.instance = instance
+                instance.on_plugin_load()
+                from base_plugin import AppEvent
+                instance.on_app_event(AppEvent.START)
+        except Exception:
+            lifecycle.stop(record.id)
+            from base_plugin import BasePlugin
+            BasePlugin._cleanup(record.id)
+            raise
 
     @staticmethod
     def _find_plugin_class(module):
@@ -473,14 +491,20 @@ class Manager:
         return found
 
     def unload(self, record):
+        from extera_utils import lifecycle
+        lifecycle.stop(record.id)
         if record.instance is not None:
             with context.running(record):
                 try:
                     from base_plugin import AppEvent
                     record.instance.on_app_event(AppEvent.STOP)
-                    record.instance.on_plugin_unload()
+                    record.instance._invoke_plugin_unload()
                 except Exception:
                     record.log_exception("unload")
+                finally:
+                    record.instance.enabled = False
+        from base_plugin import BasePlugin
+        BasePlugin._cleanup(record.id)
         if record.go is not None:
             record.go.stop()
         for task in list(record.tasks):
@@ -494,6 +518,7 @@ class Manager:
         record.update_hooks.clear()
         record.menu_items.clear()
         record.send_hook = False
+        record.send_hook_priority = 0
         record.instance = None
         record.go = None
         record.pages.clear()
@@ -587,20 +612,36 @@ class Manager:
             return (page + "/" if page else "") + str(index)
         return None
 
+    def register_alert(self, alert_id, dialog, record):
+        self._alerts[alert_id] = (dialog, record)
+
+    def pop_alert(self, alert_id):
+        return self._alerts.pop(alert_id, None)
+
     def menu_click(self, record, item_id, message):
         item = record.menu_items.get(item_id)
         if item is None or not callable(item.on_click):
             raise KeyError("Unknown menu item")
         account = message.get("account")
         dialog_id = int(message.get("dialog_id") or 0)
-        from komaru_runtime.tl_bridge import TLObject
+        from komaru_runtime.tl_bridge import TLObject, build_message_object, cache_peer_info
+        peer_info = message.get("peer_info")
+        if isinstance(peer_info, dict) and dialog_id:
+            cache_peer_info(dialog_id, **peer_info)
         menu_context = {"account": account, "dialog_id": dialog_id}
         if dialog_id > 0:
-            user = TLObject(id=dialog_id, access_hash=0)
+            user = TLObject(id=dialog_id, access_hash=0, **(peer_info if isinstance(peer_info, dict) else {}))
             menu_context.update(user=user, userId=dialog_id)
         elif dialog_id < 0:
-            chat = TLObject(id=-dialog_id)
+            chat = TLObject(id=-dialog_id, **(peer_info if isinstance(peer_info, dict) else {}))
             menu_context.update(chat=chat, chatId=-dialog_id)
+        if message.get("message_id"):
+            msg_obj = build_message_object(message)
+            menu_context.update(
+                message=msg_obj,
+                messageObject=msg_obj,
+                messageId=msg_obj.getId(),
+            )
         with context.running(record, account):
             try:
                 item.on_click(menu_context)
@@ -609,9 +650,16 @@ class Manager:
         return True
 
     # Hooks.
-    async def transform_outgoing(self, account, peer, text, reply_to):
+    async def transform_outgoing(self, account, peer, text, reply_to, raw_entities=None):
         from base_plugin import HookStrategy
-        for record in list(self.records.values()):
+        from komaru_runtime import tl_bridge
+        entities = tl_bridge.entities_from_json(raw_entities or [])
+        entities_modified = False
+        ordered = sorted(
+            self.records.values(),
+            key=lambda r: -int(getattr(r, "send_hook_priority", 0) or 0),
+        )
+        for record in ordered:
             if record.id not in self.allowed_send_hook:
                 continue
             if record.go is not None and record.go.send_hook:
@@ -621,9 +669,10 @@ class Manager:
                 continue
             if record.instance is None or not record.send_hook:
                 continue
+            before_json = tl_bridge.entities_to_json(entities)
             params = types.SimpleNamespace(
                 message=text, peer=peer, replyToMsg=reply_to, caption=None,
-                entities=[], account=account)
+                entities=list(entities), account=account)
             with context.running(record, account):
                 try:
                     result = record.instance.on_send_message_hook(account, params)
@@ -634,12 +683,24 @@ class Manager:
             if strategy == HookStrategy.CANCEL:
                 return {"action": "cancel"}
             if strategy in (HookStrategy.MODIFY, HookStrategy.MODIFY_FINAL):
-                changed = getattr(getattr(result, "params", None) or params, "message", text)
+                out_params = getattr(result, "params", None) or params
+                changed = getattr(out_params, "message", None)
+                if not isinstance(changed, str):
+                    changed = getattr(out_params, "caption", text)
                 if isinstance(changed, str):
                     text = changed
+                new_entities = getattr(out_params, "entities", None)
+                if isinstance(new_entities, list):
+                    after_json = tl_bridge.entities_to_json(new_entities)
+                    if after_json != before_json:
+                        entities = new_entities
+                        entities_modified = True
                 if strategy == HookStrategy.MODIFY_FINAL:
                     break
-        return {"action": "modify", "text": text}
+        response = {"action": "modify", "text": text}
+        if entities_modified:
+            response["entities"] = tl_bridge.entities_to_json(entities)
+        return response
 
     def ensure_update_listener(self, record):
         async def attach():
@@ -667,7 +728,8 @@ class Manager:
                 continue
             if record.instance is None:
                 continue
-            for hook, substring in record.update_hooks:
+            for entry in record.update_hooks:
+                hook, substring = entry[0], entry[1]
                 if hook == name or (substring and hook in name):
                     with context.running(record, account):
                         try:
@@ -690,6 +752,16 @@ class Manager:
         record = self.records.get(message.get("plugin", ""))
         if command == "hello":
             return {"version": HOST_VERSION, "python": sys.version.split()[0]}
+        if command == "tgws_start":
+            from komaru_runtime import tgws
+            return await tgws.start()
+        if command == "tgws_stop":
+            from komaru_runtime import tgws
+            tgws.stop()
+            return True
+        if command == "tgws_info":
+            from komaru_runtime import tgws
+            return tgws.info() or {}
         if command == "list":
             return [r.describe() for r in self.records.values()]
         if command == "install":
@@ -705,6 +777,17 @@ class Manager:
             self.accounts.feed_updates(message)
             return True
         if command == "accounts":
+            from komaru_runtime import tl_bridge
+            for entry in message.get("accounts") or ():
+                if entry.get("user_id"):
+                    tl_bridge.cache_peer_info(
+                        entry["user_id"],
+                        first_name=entry.get("first_name", ""),
+                        last_name=entry.get("last_name", ""),
+                        username=entry.get("username", ""),
+                        phone=entry.get("phone", ""),
+                        premium=bool(entry.get("premium", False)),
+                    )
             await self.accounts.configure(message)
             self._update_clients.clear()
             self.warm_accounts()
@@ -714,6 +797,23 @@ class Manager:
                 if r.update_hooks or (r.go is not None and r.go.wants_updates):
                     self.ensure_update_listener(r)
             return True
+        if command == "alert_result":
+            alert_id = message.get("alert_id") or ""
+            entry = self._alerts.get(alert_id)
+            if message.get("dismiss", False):
+                self._alerts.pop(alert_id, None)
+            if entry is not None:
+                dialog, owner_record = entry
+                if "which" in message and message.get("which") is not None:
+                    which = int(message["which"])
+                    with context.running(owner_record):
+                        try:
+                            dialog._handle_result(which)
+                        except Exception:
+                            if owner_record:
+                                owner_record.log_exception("alert callback")
+                    self._alerts.pop(alert_id, None)
+            return True
         if command == "transform_outgoing":
             peer = message.get("peer")
             try:
@@ -722,7 +822,8 @@ class Manager:
                 pass
             return await self.transform_outgoing(
                 message.get("account"), peer,
-                message.get("text", ""), message.get("reply_to"))
+                message.get("text", ""), message.get("reply_to"),
+                message.get("entities"))
         if record is None:
             raise KeyError("Unknown plugin")
         if command == "uninstall":
@@ -761,6 +862,8 @@ class Manager:
         self.loop.create_task(run_command())
 
     async def shutdown(self):
+        from extera_utils import lifecycle
+        lifecycle.stop_all()
         for record in list(self.records.values()):
             self.unload(record)
         await self.accounts.close()

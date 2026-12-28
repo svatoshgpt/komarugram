@@ -390,6 +390,13 @@ public:
 	[[nodiscard]] bool nowPlayingKeepMusic() const { return _nowPlayingKeepMusic.current(); }
 	[[nodiscard]] bool nowPlayingBio() const { return _nowPlayingBio.current(); }
 	[[nodiscard]] bool streamerMode() const { return _streamerMode.current(); }
+	[[nodiscard]] bool hdPhotos() const { return _hdPhotos.current(); }
+	[[nodiscard]] bool speedBoost() const { return _speedBoost.current(); }
+	[[nodiscard]] bool inlineCalculator() const { return _inlineCalculator.current(); }
+	[[nodiscard]] const QString &inlineCalculatorCurrency() const { return _inlineCalculatorCurrency.current(); }
+	[[nodiscard]] rpl::producer<QString> inlineCalculatorCurrencyValue() const { return _inlineCalculatorCurrency.value(); }
+	[[nodiscard]] bool sendMenuTranslate() const { return _sendMenuTranslate.current(); }
+	[[nodiscard]] bool gpuGifDecode() const { return _gpuGifDecode.current(); }
 
 	void setSaveDeletedMessages(bool val);
 	void setSaveMessagesHistory(bool val);
@@ -494,6 +501,12 @@ public:
 	void setNowPlayingKeepMusic(bool val);
 	void setNowPlayingBio(bool val);
 	void setStreamerMode(bool val);
+	void setHdPhotos(bool val);
+	void setSpeedBoost(bool val);
+	void setInlineCalculator(bool val);
+	void setInlineCalculatorCurrency(const QString &val);
+	void setSendMenuTranslate(bool val);
+	void setGpuGifDecode(bool val);
 
 	[[nodiscard]] rpl::producer<bool> useGlobalGhostModeValue() const { return _useGlobalGhostMode.value(); }
 	[[nodiscard]] rpl::producer<bool> useGlobalGhostModeChanges() const { return _useGlobalGhostMode.changes(); }
@@ -791,6 +804,12 @@ private:
 	rpl::variable<bool> _nowPlayingKeepMusic = false;
 	rpl::variable<bool> _nowPlayingBio = false;
 	rpl::variable<bool> _streamerMode = false;
+	rpl::variable<bool> _hdPhotos = true;
+	rpl::variable<bool> _speedBoost = true;
+	rpl::variable<bool> _inlineCalculator = true;
+	rpl::variable<QString> _inlineCalculatorCurrency;
+	rpl::variable<bool> _sendMenuTranslate = true;
+	rpl::variable<bool> _gpuGifDecode = false;
 
 	rpl::variable<bool> _useGlobalGhostMode = true;
 	std::map<uint64, std::unique_ptr<GhostModeAccountSettings>> _ghostAccounts;

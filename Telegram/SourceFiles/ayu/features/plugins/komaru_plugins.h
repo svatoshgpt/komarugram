@@ -9,9 +9,12 @@
 // written to disk by the client.
 #pragma once
 
+#include "ui/text/text_entity.h"
+
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
 
+class HistoryItem;
 class PeerData;
 
 namespace Main {
@@ -92,16 +95,18 @@ void ForwardUpdates(
 	not_null<Main::Session*> session,
 	const MTPUpdates &updates);
 
-// Runs a plugin menu item for a chat, as exteraGram does from the chat
-// action menu.
+// Runs a plugin menu item for a chat, profile, message, or drawer.
 void ClickMenuItem(
 	not_null<Main::Session*> session,
 	const QString &plugin,
 	const QString &item,
-	not_null<PeerData*> peer);
+	PeerData *peer,
+	HistoryItem *message = nullptr);
 
 struct Outgoing {
 	QString text;
+	EntitiesInText entities;
+	bool entitiesModified = false;
 	bool cancel = false;
 };
 
@@ -112,6 +117,8 @@ void TransformOutgoing(
 	not_null<Main::Session*> session,
 	int64 peer,
 	const QString &text,
+	const EntitiesInText &entities,
+	int64 replyTo,
 	Fn<void(Outgoing)> done);
 
 } // namespace KomaruPlugins

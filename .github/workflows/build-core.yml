@@ -1,0 +1,84 @@
+name: Build Core (Rust DLL)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - neon/plugins
+    paths:
+      - 'Telegram/rust/komaru_core/**'
+
+permissions:
+  contents: write
+
+jobs:
+  windows-core:
+    name: komaru_core.dll (Windows x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            Telegram/rust/komaru_core/target/
+          key: ${{ runner.os }}-komaru-core-${{ hashFiles('Telegram/rust/komaru_core/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-komaru-core-
+
+      - name: Run Rust unit tests
+        working-directory: Telegram/rust/komaru_core
+        run: cargo test
+
+      - name: Build release komaru_core.dll
+        working-directory: Telegram/rust/komaru_core
+        run: cargo build --release
+
+      - name: Generate core-manifest.json
+        run: |
+          $dll = "Telegram/rust/komaru_core/target/release/komaru_core.dll"
+          $sha = (Get-FileHash -Algorithm SHA256 $dll).Hash.ToLower()
+          $ffi = Get-Content -Raw "Telegram/rust/komaru_core/src/ffi.rs"
+          $abi = [int]([regex]::Match($ffi, "fn komaru_core_abi_version\(\) -> u32 \{\s*(\d+)").Groups[1].Value)
+          $ver = [int]([regex]::Match($ffi, "fn komaru_core_version\(\) -> u32 \{\s*(\d+)").Groups[1].Value)
+          $manifest = @{
+            abi = $abi
+            version = $ver
+            sha256 = $sha
+            url = "https://github.com/${{ github.repository }}/releases/download/core-latest/komaru_core.dll"
+          } | ConvertTo-Json
+          $manifest | Out-File -Encoding utf8NoBOM "core-manifest.json"
+          Copy-Item $dll "komaru_core.dll"
+          Get-Content "core-manifest.json"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: komaru_core-windows-x64
+          path: |
+            komaru_core.dll
+            core-manifest.json
+
+      - name: Publish to core-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $exists = gh release view core-latest 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create core-latest komaru_core.dll core-manifest.json --title "KomaruGram Core Module (latest)" --notes "Hot-updatable Rust core module (komaru_core.dll)." --prerelease
+          } else {
+            gh release upload core-latest komaru_core.dll core-manifest.json --clobber
+          }

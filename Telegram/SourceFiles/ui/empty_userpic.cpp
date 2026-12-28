@@ -13,10 +13,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/emoji_config.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
-#include "styles/style_widgets.h" // style::IconButton
 #include "styles/style_info.h" // st::topBarCall
+#include "styles/style_widgets.h" // style::IconButton
 
 #include <QtCore/QMutex>
 #include <QtSvg/QSvgRenderer>
@@ -306,7 +307,7 @@ void EmptyUserpic::paint(
 	auto font = st::historyPeerUserpicFont->f;
 	font.setPixelSize(fontsize);
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	{
 		auto bg = QColor(st::sideBarBg->c);
 		p.setBrush(bg);
@@ -418,7 +419,7 @@ void EmptyUserpic::PaintSavedMessages(
 		const style::color &fg) {
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(std::move(bg));
 	p.setPen(Qt::NoPen);
 	AyuUserpic::PaintShape(p, x, y, size);
@@ -453,7 +454,7 @@ void EmptyUserpic::PaintRepliesMessages(
 		const style::color &fg) {
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
 	AyuUserpic::PaintShape(p, x, y, size);
@@ -488,7 +489,7 @@ void EmptyUserpic::PaintHiddenAuthor(
 		const style::color &fg) {
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
 	AyuUserpic::PaintShape(p, x, y, size);
@@ -517,7 +518,7 @@ void EmptyUserpic::PaintMyNotes(
 		const style::color &fg) {
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
 	AyuUserpic::PaintShape(p, x, y, size);
@@ -550,7 +551,7 @@ void EmptyUserpic::PaintCurrency(
 		const style::color &fg) {
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
 	p.drawEllipse(x, y, size, size);
@@ -680,7 +681,7 @@ QImage MonoforumShapeMask(QSize size) {
 	result.fill(Qt::transparent);
 
 	QPainter p(&result);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(Qt::white);
 	p.setPen(Qt::NoPen);
 

@@ -99,6 +99,7 @@ PRIVATE
     iv/markdown/iv_markdown_article_paint.h
     iv/markdown/iv_markdown_article_quote.cpp
     iv/markdown/iv_markdown_article_quote.h
+    iv/markdown/iv_markdown_article_quote_fold.cpp
     iv/markdown/iv_markdown_article_scroll_forwarder.cpp
     iv/markdown/iv_markdown_article_scroll_forwarder.h
     iv/markdown/iv_markdown_article_selection.cpp
@@ -163,8 +164,8 @@ PRIVATE
 
 target_link_libraries(td_iv
 PRIVATE
-    desktop-app::external_cmark_gfm
-    desktop-app::external_microtex
+    desktop-app::external_tmarkdown
+    desktop-app::external_tmath
     td_iv_reorder_warning_off
     desktop-app::lib_spellcheck
 )
@@ -181,7 +182,6 @@ PUBLIC
 PRIVATE
     desktop-app::lib_webview
     desktop-app::lib_storage
-    desktop-app::external_ada
     tdesktop::td_lang
     tdesktop::td_ui
 )
@@ -265,7 +265,7 @@ if (APPLE AND NOT DESKTOP_APP_USE_PACKAGED
             "$<TARGET_FILE_DIR:td_iv_article_test>/Contents/Resources"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_BINARY_DIR}/lib_ui.rcc"
-            "${CMAKE_BINARY_DIR}/external_microtex_bundled.rcc"
+            "${CMAKE_BINARY_DIR}/external_tmath.rcc"
             "$<TARGET_FILE_DIR:td_iv_article_test>/Contents/Resources/"
         VERBATIM
     )

@@ -7,13 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "dialogs/ui/dialogs_message_view.h"
+#include "dialogs/dialogs_entry.h"
+#include "dialogs/dialogs_key.h"
 #include "ui/effects/animations.h"
 #include "ui/text/text.h"
 #include "ui/unread_badge.h"
 #include "ui/userpic_view.h"
-#include "dialogs/dialogs_entry.h"
-#include "dialogs/dialogs_key.h"
-#include "dialogs/ui/dialogs_message_view.h"
 
 class History;
 class HistoryItem;
@@ -47,6 +47,13 @@ public:
 	BasicRow();
 	virtual ~BasicRow();
 
+	void setElidedNameRect(QRect rect) const {
+		_elidedNameRect = rect;
+	}
+	[[nodiscard]] QRect elidedNameRect() const {
+		return _elidedNameRect;
+	}
+
 	virtual void paintUserpic(
 		Painter &p,
 		not_null<Entry*> entry,
@@ -75,6 +82,7 @@ public:
 	}
 
 private:
+	mutable QRect _elidedNameRect;
 	mutable Ui::PeerUserpicView _userpic;
 	mutable std::unique_ptr<Ui::RippleAnimation> _ripple;
 

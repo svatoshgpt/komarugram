@@ -7,9 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/clip/media_clip_ffmpeg.h"
 
+#include "ayu/ayu_settings.h"
 #include "core/file_location.h"
-#include "media/media_common.h"
 #include "logs.h"
+#include "media/media_common.h"
 
 namespace Media {
 namespace Clip {
@@ -37,8 +38,17 @@ FFMpegReaderImplementation::FFMpegReaderImplementation(
 
 ReaderImplementation::ReadResult FFMpegReaderImplementation::readNextFrame() {
 	do {
-		int res = avcodec_receive_frame(_codecContext, _frame.get());
+		auto res = FFmpeg::ReceiveFrame(_codecContext.get(), _frame.get());
 		if (res >= 0) {
+			if (_frame->hw_frames_ctx) {
+				auto swFrame = FFmpeg::MakeFramePointer();
+				if (av_hwframe_transfer_data(swFrame.get(), _frame.get(), 0) < 0) {
+					return ReadResult::Error;
+				}
+				swFrame->pts = _frame->pts;
+				swFrame->duration = _frame->duration;
+				_frame = std::move(swFrame);
+			}
 			const auto limit = MaxAreaForMode(_mode);
 			if (!::Media::ValidFrameSize(_frame->width, _frame->height, limit)) {
 				return ReadResult::Error;
@@ -65,7 +75,7 @@ ReaderImplementation::ReadResult FFMpegReaderImplementation::readNextFrame() {
 					}
 				}
 			}
-			avcodec_flush_buffers(_codecContext);
+			avcodec_flush_buffers(_codecContext.get());
 			_hadFrame = false;
 			_frameMs = 0;
 			_lastReadVideoMs = _lastReadAudioMs = 0;
@@ -88,7 +98,7 @@ ReaderImplementation::ReadResult FFMpegReaderImplementation::readNextFrame() {
 			}
 		}
 		if (_packetQueue.empty()) {
-			avcodec_send_packet(_codecContext, nullptr); // drain
+			avcodec_send_packet(_codecContext.get(), nullptr); // drain
 			continue;
 		}
 
@@ -106,7 +116,7 @@ ReaderImplementation::ReadResult FFMpegReaderImplementation::readNextFrame() {
 			packet = FFmpeg::Packet();
 		});
 
-		res = avcodec_send_packet(_codecContext, native);
+		res = avcodec_send_packet(_codecContext.get(), native);
 		if (res < 0) {
 			char err[AV_ERROR_MAX_STRING_SIZE] = { 0 };
 			LOG(("Gif Error: Unable to avcodec_send_packet() %1, error %2, %3").arg(logData()).arg(res).arg(av_make_error_string(err, sizeof(err), res)));
@@ -217,9 +227,11 @@ bool FFMpegReaderImplementation::renderFrame(
 	// KomaruGram: a preview at half the size or less scales by area and decodes without deblocking.
 	const auto shrunk = (toSize.width() * 2 <= _frame->width)
 		&& (toSize.height() * 2 <= _frame->height);
-	_codecContext->skip_loop_filter = shrunk
-		? AVDISCARD_ALL
-		: AVDISCARD_DEFAULT;
+	if (!_codecContext->hw_device_ctx) {
+		_codecContext->skip_loop_filter = shrunk
+			? AVDISCARD_ALL
+			: AVDISCARD_DEFAULT;
+	}
 	if (bgra
 		&& _frame->width == toSize.width()
 		&& _frame->height == toSize.height()
@@ -241,7 +253,9 @@ bool FFMpegReaderImplementation::renderFrame(
 			toSize,
 			AV_PIX_FMT_BGRA,
 			&_swsContext,
-			shrunk ? SWS_AREA : 0);
+			_codecContext->hw_device_ctx
+				? SWS_FAST_BILINEAR
+				: (shrunk ? SWS_AREA : 0));
 		if (!_swsContext) {
 			LOG(("Gif Error: Unable to create sws context %1").arg(logData()));
 			return false;
@@ -320,32 +334,38 @@ bool FFMpegReaderImplementation::start(Mode mode, crl::time &positionMs) {
 	_rotation = rotationFromDegrees(FFmpeg::ReadRotationFromMetadata(
 		_fmtContext->streams[_streamId]));
 
-	_codecContext = avcodec_alloc_context3(nullptr);
-	if (!_codecContext) {
-		LOG(("Gif Error: Unable to avcodec_alloc_context3 %1").arg(logData()));
-		return false;
-	}
-	if ((res = avcodec_parameters_to_context(_codecContext, _fmtContext->streams[_streamId]->codecpar)) < 0) {
-		LOG(("Gif Error: Unable to avcodec_parameters_to_context %1, error %2, %3").arg(logData()).arg(res).arg(av_make_error_string(err, sizeof(err), res)));
-		return false;
-	}
-	_codecContext->pkt_timebase = _fmtContext->streams[_streamId]->time_base;
-	av_opt_set_int(_codecContext, "refcounted_frames", 1, 0);
-
-	const auto codec = FFmpeg::FindDecoder(_codecContext);
-	if (!codec) {
-		LOG(("Gif Error: Unable to avcodec_find_decoder %1").arg(logData()));
-		return false;
-	}
 	if (_mode == Mode::Inspecting) {
 		const auto audioStreamId = av_find_best_stream(_fmtContext, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
 		_hasAudioStream = (audioStreamId >= 0);
 	}
-	_codecContext->max_pixels = FFmpeg::MaxPixelsForAreaLimit(
-		MaxAreaForMode(_mode));
 
-	if ((res = avcodec_open2(_codecContext, codec, nullptr)) < 0) {
-		LOG(("Gif Error: Unable to avcodec_open2 %1, error %2, %3").arg(logData()).arg(res).arg(av_make_error_string(err, sizeof(err), res)));
+	const auto threadCount = (_mode == Mode::Silent) ? 1 : 0;
+	const auto *codecpar = _fmtContext->streams[_streamId]->codecpar;
+	const auto hasAlphaFormat = (codecpar->format == AV_PIX_FMT_YUVA420P)
+		|| (codecpar->format == AV_PIX_FMT_RGBA)
+		|| (codecpar->format == AV_PIX_FMT_BGRA);
+	const auto largeEnoughForHw = (int64(codecpar->width) * codecpar->height)
+		>= (640 * 480);
+	const auto makeCodec = [&](bool hwAllowed) {
+		return FFmpeg::MakeCodecPointer({
+			.parameters = codecpar,
+			.timeBase = _fmtContext->streams[_streamId]->time_base,
+			.hwAllowed = hwAllowed,
+			.videoMaxArea = MaxAreaForMode(_mode),
+			.threadCount = threadCount,
+			.useThreadOption = hwAllowed,
+		});
+	};
+	if (_mode != Mode::Inspecting
+		&& !hasAlphaFormat
+		&& largeEnoughForHw
+		&& AyuSettings::getInstance().gpuGifDecode()) {
+		_codecContext = makeCodec(true);
+	}
+	if (!_codecContext) {
+		_codecContext = makeCodec(false);
+	}
+	if (!_codecContext) {
 		return false;
 	}
 
@@ -435,7 +455,7 @@ QString FFMpegReaderImplementation::logData() const {
 }
 
 FFMpegReaderImplementation::~FFMpegReaderImplementation() {
-	if (_codecContext) avcodec_free_context(&_codecContext);
+	_codecContext.reset();
 	if (_opened) {
 		avformat_close_input(&_fmtContext);
 	}

@@ -10,21 +10,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_common.h"
 #include "base/object_ptr.h"
 #include "base/required.h"
-#include "base/unique_qptr.h"
 #include "base/timer.h"
+#include "base/unique_qptr.h"
 #include "chat_helpers/compose/compose_features.h"
 #include "chat_helpers/field_characters_count_manager.h"
 #include "chat_helpers/rich_paste_toast.h"
+#include "data/data_drafts.h"
 #include "dialogs/dialogs_key.h"
 #include "history/view/controls/compose_controls_common.h"
 #include "history/view/controls/history_view_bot_menu_button.h"
-#include "ui/round_rect.h"
-#include "ui/rp_widget.h"
 #include "ui/effects/animations.h"
 #include "ui/widgets/fields/input_field.h"
+#include "ui/round_rect.h"
+#include "ui/rp_widget.h"
 
 class History;
 class DocumentData;
+class SendFilesBox;
 struct InlineBotQuery;
 
 namespace style {
@@ -49,6 +51,7 @@ namespace Data {
 struct MessagePosition;
 struct Draft;
 struct ComposeStash;
+struct LocalDraftAddition;
 class DraftKey;
 class PhotoMedia;
 class GroupCall;
@@ -230,6 +233,7 @@ public:
 		Fn<void(
 			std::shared_ptr<Ui::PreparedBundle>,
 			Api::SendOptions)> confirmed);
+	void closeSendAsFileBox(bool restoreText = true);
 	void processChosenSticker(FileChosen &&chosen);
 	void clearFieldAfterStickerSend();
 	[[nodiscard]] rpl::producer<FileChosen> fileChosen() const;
@@ -301,9 +305,10 @@ public:
 	[[nodiscard]] std::shared_ptr<const Iv::RichPage> shownRichMessage() const;
 	void setText(const TextWithTags &text);
 	void selectAllFieldText();
-	void clear(bool keepReply = false);
+	void clear(bool keepReply = false, const TextWithTags *sent = nullptr);
 	void hidePanelsAnimated();
 	void clearListenState();
+	void discardVoiceRecognition();
 
 	void clearChosenStarsForMessage();
 	[[nodiscard]] int chosenStarsForMessage() const;
@@ -325,6 +330,7 @@ public:
 	[[nodiscard]] TextWithEntities prepareTextForEditMsg() const;
 
 	void applyCloudDraft();
+	void applyLocalDraftAddition(const Data::LocalDraftAddition &addition);
 	void applyDraft(
 		FieldHistoryAction fieldHistoryAction = FieldHistoryAction::Clear);
 
@@ -438,15 +444,21 @@ private:
 	void orderControls();
 	void updateFieldPlaceholder();
 	void updateSilentBroadcast();
-	void editMessage(not_null<HistoryItem*> item);
+	void editMessage(
+		not_null<HistoryItem*> item,
+		const TextWithTags &editData);
 
 	void escape();
 	void fieldChanged();
+	void updateRateHint();
+	void updateColorHint();
+	bool acceptRateHint();
 	[[nodiscard]] bool suppressSendAction() const;
 	void toggleTabbedSelectorMode();
 	void createTabbedPanel();
 	void setTabbedPanel(std::unique_ptr<ChatHelpers::TabbedPanel> panel);
 	void showAiComposeBox();
+	void translateComposeField(const QString &toLang);
 	void triggerAiApplyInPlace();
 	[[nodiscard]] bool canSendAiComposeDirect() const;
 
@@ -518,6 +530,7 @@ private:
 	[[nodiscard]] bool isShortcutComposeEligible() const;
 	[[nodiscard]] bool isWelcomeComposeEligible() const;
 	[[nodiscard]] bool bypassNormalDraftHandling() const;
+	[[nodiscard]] bool localDraftHeld(Data::DraftKey key) const;
 	[[nodiscard]] bool hasEditDraft() const;
 	[[nodiscard]] bool shouldShowRichDraftPreview() const;
 	void clearRichDraft();
@@ -589,6 +602,11 @@ private:
 	ChatHelpers::RichPasteOfferThrottle _richPasteOfferThrottle;
 	std::shared_ptr<QMimeData> _pendingRichPaste;
 	const not_null<Ui::InputField*> _field;
+	QString _rateHint;
+	Ui::RpWidget *_rateHintWidget = nullptr;
+	Ui::Animations::Simple _rateHintAnim;
+	Ui::RpWidget *_colorHint = nullptr;
+	QColor _colorHintColor;
 	std::unique_ptr<Controls::RichDraftPreview> _richDraftPreview;
 	base::unique_qptr<Ui::RpWidget> _fieldDisabled;
 	Ui::IconButton * const _botCommandStart = nullptr;
@@ -610,7 +628,6 @@ private:
 
 	std::unique_ptr<InlineBots::Layout::Widget> _inlineResults;
 	std::unique_ptr<ChatHelpers::TabbedPanel> _tabbedPanel;
-	std::unique_ptr<Ui::DropdownMenu> _attachBotsMenu;
 	std::unique_ptr<ChatHelpers::FieldAutocomplete> _autocomplete;
 	std::unique_ptr<Ui::Emoji::SuggestionsController> _emojiSuggestions;
 
@@ -620,6 +637,7 @@ private:
 	std::unique_ptr<Controls::AiTooltipManager> _aiTooltipManager;
 	std::unique_ptr<Controls::AiTooltipManager> _sendAsFileTooltipManager;
 	std::unique_ptr<Controls::StashHintManager> _stashHintManager;
+	std::unique_ptr<Ui::DropdownMenu> _attachBotsMenu;
 	std::shared_ptr<Ui::ChatStyle> _chatStyle;
 
 	const Fn<SendMenu::Details()> _sendMenuDetails;
@@ -643,6 +661,7 @@ private:
 	rpl::event_stream<not_null<QKeyEvent*>> _editLastMessageRequests;
 	rpl::event_stream<std::optional<bool>> _attachRequests;
 	Fn<void(std::shared_ptr<Ui::PreparedBundle>, Api::SendOptions)> _sendAsFileConfirmed;
+	QPointer<SendFilesBox> _sendAsFileBox;
 	rpl::event_stream<> _likeToggled;
 	rpl::event_stream<ReplyNextRequest> _replyNextRequests;
 	rpl::event_stream<> _replyCancelled;
@@ -663,6 +682,7 @@ private:
 
 	crl::time _saveDraftStart = 0;
 	bool _saveDraftText = false;
+	Data::DraftKey _draftHeldByRecording = Data::DraftKey::None();
 	base::Timer _saveDraftTimer;
 	base::Timer _saveCloudDraftTimer;
 

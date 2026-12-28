@@ -8,39 +8,40 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/gifs_list_widget.h"
 
 #include "api/api_toggling_media.h" // Api::ToggleSavedGif
-#include "base/const_string.h"
 #include "base/qt/qt_key_modifiers.h"
+#include "base/const_string.h"
+#include "boxes/stickers_box.h"
 #include "chat_helpers/stickers_list_footer.h"
-#include "data/data_photo.h"
-#include "data/data_document.h"
+#include "core/click_handler_types.h"
 #include "data/stickers/data_custom_emoji.h"
+#include "data/stickers/data_stickers.h"
+#include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_file_origin.h"
+#include "data/data_photo.h"
+#include "data/data_photo_media.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "data/data_file_origin.h"
-#include "data/data_photo_media.h"
-#include "data/data_document_media.h"
-#include "data/stickers/data_stickers.h"
-#include "menu/menu_send.h" // SendMenu::FillSendMenu
-#include "mtproto/mtproto_config.h"
-#include "core/click_handler_types.h"
-#include "ui/controls/tabbed_search.h"
-#include "ui/layers/generic_box.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/popup_menu.h"
-#include "ui/effects/ripple_animation.h"
-#include "ui/image/image.h"
-#include "ui/painter.h"
-#include "boxes/stickers_box.h"
+#include "history/view/history_view_cursor_state.h"
 #include "inline_bots/inline_bot_result.h"
-#include "storage/localstorage.h"
 #include "lang/lang_keys.h"
 #include "layout/layout_position.h"
-#include "mainwindow.h"
 #include "main/main_session.h"
-#include "window/window_session_controller.h"
-#include "history/view/history_view_cursor_state.h"
+#include "mainwindow.h"
+#include "menu/menu_send.h" // SendMenu::FillSendMenu
+#include "mtproto/mtproto_config.h"
+#include "storage/localstorage.h"
 #include "storage/storage_account.h" // Account::writeSavedGifs
+#include "ui/controls/tabbed_search.h"
+#include "ui/effects/ripple_animation.h"
+#include "ui/image/image.h"
+#include "ui/layers/generic_box.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/painter.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h"
 
@@ -114,11 +115,13 @@ GifsListWidget::GifsListWidget(
 	descriptor.paused)
 , _show(std::move(descriptor.show))
 , _requireConfirmation(descriptor.requireConfirmation)
+, _chooseBeforeLoad(descriptor.chooseBeforeLoad)
 , _api(&session().mtp())
 , _section(Section::Gifs)
 , _updateInlineItems([=] { updateInlineItems(); })
 , _mosaic(st::emojiPanWidth - st::inlineResultsLeft)
 , _previewTimer([=] { showPreview(); }) {
+	setInlineQueryPeer(descriptor.inlineQueryPeer);
 	setMouseTracking(true);
 	setAttribute(Qt::WA_OpaquePaintEvent);
 
@@ -260,10 +263,13 @@ std::vector<StickerIcon> GifsListWidget::fillIcons() {
 void GifsListWidget::visibleTopBottomUpdated(
 		int visibleTop,
 		int visibleBottom) {
-	const auto top = getVisibleTop();
+	const auto previous = visibleItemsRect();
 	Inner::visibleTopBottomUpdated(visibleTop, visibleBottom);
-	if (top != getVisibleTop()) {
-		_lastScrolledAt = crl::now();
+	if (previous != visibleItemsRect()) {
+		unloadInvisibleItems(previous);
+		if (previous.y() != getVisibleTop()) {
+			_lastScrolledAt = crl::now();
+		}
 		update();
 	}
 	checkLoadMore();
@@ -277,7 +283,9 @@ void GifsListWidget::checkLoadMore() {
 }
 
 int GifsListWidget::countDesiredHeight(int newWidth) {
-	return _mosaic.countDesiredHeight(newWidth);
+	const auto height = _mosaic.countDesiredHeight(newWidth);
+	unloadInvisibleItems(QRect(0, 0, newWidth, height));
+	return height;
 }
 
 GifsListWidget::~GifsListWidget() {
@@ -372,11 +380,19 @@ void GifsListWidget::paintInlineItems(Painter &p, QRect clip) {
 		p.drawText(QRect(0, 0, width(), (height() / 3) * 2 + st::normalFont->height), text, style::al_center);
 		return;
 	}
+	clip = clip.intersected(visibleItemsRect());
+	if (clip.isEmpty()) {
+		return;
+	}
 	const auto gifPaused = paused();
 	using namespace InlineBots::Layout;
 	PaintContext context(crl::now(), false, gifPaused, false);
 
 	auto paintItem = [&](not_null<const ItemBase*> item, QPoint point) {
+		const auto rect = QRect(point, QSize(item->width(), item->height()));
+		if (!clip.intersects(rect)) {
+			return;
+		}
 		p.translate(point.x(), point.y());
 		item->paint(
 			p,
@@ -518,7 +534,7 @@ void GifsListWidget::selectInlineResult(
 		};
 	};
 
-	forceSend |= base::IsCtrlPressed();
+	forceSend |= _chooseBeforeLoad || base::IsCtrlPressed();
 	if (const auto photo = item->getPhoto()) {
 		using Data::PhotoSize;
 		const auto media = photo->activeMediaView();
@@ -568,7 +584,7 @@ void GifsListWidget::selectInlineResult(
 			}
 		}
 	} else if (const auto inlineResult = item->getResult()) {
-		if (inlineResult->onChoose(item)) {
+		if (_chooseBeforeLoad || inlineResult->onChoose(item)) {
 			options.hideViaBot = true;
 			_inlineResultChosen.fire({
 				.result = inlineResult,
@@ -641,6 +657,27 @@ void GifsListWidget::clearHeavyData() {
 	for (const auto &[document, layout] : _inlineLayouts) {
 		layout->unloadHeavyPart();
 	}
+}
+
+void GifsListWidget::unloadInvisibleItems(const QRect &clip) {
+	if (clip.isEmpty()) {
+		return;
+	}
+	const auto visible = visibleItemsRect();
+	_mosaic.paint([&](not_null<LayoutItem*> item, QPoint point) {
+		const auto rect = QRect(point, QSize(item->width(), item->height()));
+		if (!visible.intersects(rect)) {
+			item->unloadHeavyPart();
+		}
+	}, clip);
+}
+
+QRect GifsListWidget::visibleItemsRect() const {
+	const auto top = getVisibleTop();
+	const auto height = getVisibleBottom() - top;
+	return (height > 0 && width() > 0)
+		? QRect(0, top, width(), height)
+		: QRect();
 }
 
 void GifsListWidget::refreshSavedGifs() {
@@ -838,19 +875,10 @@ void GifsListWidget::inlineItemRepaint(
 
 bool GifsListWidget::inlineItemVisible(
 		const InlineBots::Layout::ItemBase *layout) {
-	auto position = layout->position();
-	if (position < 0 || !isVisible()) {
-		return false;
-	}
-
-	const auto &[row, column] = Layout::IndexToPosition(position);
-	auto top = 0;
-	for (auto i = 0; i != row; ++i) {
-		top += _mosaic.rowHeightAt(i);
-	}
-
-	return (top < getVisibleBottom())
-		&& (top + _mosaic.itemAt(row, column)->height() > getVisibleTop());
+	const auto position = layout->position();
+	return (position >= 0)
+		&& isVisible()
+		&& visibleItemsRect().intersects(_mosaic.findRect(position));
 }
 
 Data::FileOrigin GifsListWidget::inlineItemFileOrigin() {

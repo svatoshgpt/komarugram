@@ -20,6 +20,8 @@ PRIVATE
 target_include_directories(lib_ffmpeg
 PUBLIC
     ${src_loc}
+PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/rust/komaru_core/include
 )
 
 target_link_libraries(lib_ffmpeg

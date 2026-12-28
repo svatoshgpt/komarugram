@@ -5,9 +5,12 @@
 
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::Ordering::Relaxed;
 
 use crate::db::{self, Bytes, Exclusion, Filter, FilterQuery, Message, MessageKind};
+use crate::hw_decode::{DeviceCallbacks, HardwareDecoder};
 use crate::log::{self, log, Logger};
+use crate::media_stats;
 use crate::filter::Pattern;
 
 type MessageSink = unsafe extern "C" fn(context: *mut c_void, row: *const Message);
@@ -334,7 +337,128 @@ pub unsafe extern "C" fn komaru_rate_completion(
     }
 }
 
+/// # Safety
+/// `query` must point to `size` bytes of UTF-8, `default_currency` to
+/// `default_currency_size` bytes of UTF-8, `out` to `capacity` writable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn komaru_rate_completion_ex(
+    query: *const u8,
+    size: usize,
+    default_currency: *const u8,
+    default_currency_size: usize,
+    imperial: u8,
+    lookup: RateLookup,
+    context: *mut c_void,
+    out: *mut u8,
+    capacity: usize,
+) -> usize {
+    let query = String::from_utf8_lossy(text(query, size)).into_owned();
+    let default_cur = String::from_utf8_lossy(text(default_currency, default_currency_size)).into_owned();
+    let result = guard(None, || {
+        crate::rates::completion_ex(&query, &default_cur, imperial != 0, |src, dst| {
+            lookup(context, src.as_ptr(), src.len(), dst.as_ptr(), dst.len())
+        })
+    });
+    match result {
+        Some(result) if !out.is_null() && result.len() <= capacity => {
+            std::ptr::copy_nonoverlapping(result.as_ptr(), out, result.len());
+            result.len()
+        }
+        _ => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_core_abi_version() -> u32 {
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_core_version() -> u32 {
+    2
+}
+
 #[no_mangle]
 pub extern "C" fn komaru_pack_owner_id(id: u64) -> u64 {
     crate::packs::owner_id(id)
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_hw_budget_acquire(key: usize, width: u32, height: u32) -> u8 {
+    guard(0, || u8::from(crate::media_budget::acquire(key, width, height)))
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_hw_budget_release(key: usize) {
+    guard((), || crate::media_budget::release(key))
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_hw_budget_used_bytes() -> u64 {
+    guard(0, crate::media_budget::used_bytes)
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_hw_budget_active_count() -> u32 {
+    guard(0, crate::media_budget::active_count)
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_hw_decoder_new() -> *mut HardwareDecoder {
+    guard(std::ptr::null_mut(), || {
+        Box::into_raw(Box::new(HardwareDecoder::default()))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn komaru_hw_decoder_device(
+    decoder: *mut HardwareDecoder,
+    backend: std::ffi::c_int,
+    width: u32,
+    height: u32,
+    callbacks: *const DeviceCallbacks,
+) -> *mut c_void {
+    guard(std::ptr::null_mut(), || {
+        (*decoder).device(backend, width, height, &*callbacks)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn komaru_hw_decoder_reset(decoder: *mut HardwareDecoder) {
+    guard((), || (*decoder).reset());
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn komaru_hw_decoder_free(decoder: *mut HardwareDecoder) {
+    guard((), || drop(Box::from_raw(decoder)));
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn komaru_hw_decoder_note_pool(decoder: *mut HardwareDecoder, slots: u32) {
+    guard((), || (*decoder).note_pool(slots));
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_media_video_opened() {
+    media_stats::VIDEO_DECODERS.fetch_add(1, Relaxed);
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_media_video_closed() {
+    media_stats::VIDEO_DECODERS.fetch_sub(1, Relaxed);
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_media_gpu_frame_opened() {
+    media_stats::GPU_FRAMES.fetch_add(1, Relaxed);
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_media_gpu_frame_closed(_: *mut c_void, _: *mut u8) {
+    media_stats::GPU_FRAMES.fetch_sub(1, Relaxed);
+}
+
+#[no_mangle]
+pub extern "C" fn komaru_media_start_capture() -> u8 {
+    guard(0, || u8::from(media_stats::start_capture().is_ok()))
 }

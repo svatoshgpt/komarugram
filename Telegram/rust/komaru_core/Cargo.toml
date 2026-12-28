@@ -10,7 +10,8 @@ description = "Native parts of KomaruGram written in Rust"
 
 [lib]
 # rlib: prepare.py builds the crate into tdesktop_rust on Windows and macOS.
-crate-type = ["staticlib", "rlib"]
+# cdylib: standalone komaru_core.dll / libkomaru_core.so for modular hot-updates.
+crate-type = ["staticlib", "rlib", "cdylib"]
 
 [profile.release]
 opt-level = "s"

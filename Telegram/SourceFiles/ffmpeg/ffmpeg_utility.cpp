@@ -7,14 +7,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ffmpeg/ffmpeg_utility.h"
 
+#include <komaru_core.h>
+
 #include "base/algorithm.h"
 #include "base/options.h"
 #include "logs.h"
 
-#if !defined Q_OS_WIN && !defined Q_OS_MAC
+#if !defined Q_OS_WIN && !defined Q_OS_MACOS
 #include "base/platform/linux/base_linux_library.h"
 #include <deque>
-#endif // !Q_OS_WIN && !Q_OS_MAC
+#endif // !Q_OS_WIN && !Q_OS_MACOS
 
 #include <QImage>
 #include <cmath>
@@ -29,9 +31,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 extern "C" {
 #include <libavutil/opt.h>
 #include <libavutil/display.h>
+#include <libavutil/hwcontext.h>
 } // extern "C"
 
-#if !defined Q_OS_WIN && !defined Q_OS_MAC
+#if !defined Q_OS_WIN && !defined Q_OS_MACOS
 extern "C" {
 void _libvdpau_so_tramp_resolve_all(void) __attribute__((weak));
 void _libva_drm_so_tramp_resolve_all(void) __attribute__((weak));
@@ -39,7 +42,7 @@ void _libva_x11_so_tramp_resolve_all(void) __attribute__((weak));
 void _libva_so_tramp_resolve_all(void) __attribute__((weak));
 void _libdrm_so_tramp_resolve_all(void) __attribute__((weak));
 } // extern "C"
-#endif // !Q_OS_WIN && !Q_OS_MAC
+#endif // !Q_OS_WIN && !Q_OS_MACOS
 
 namespace FFmpeg {
 namespace {
@@ -166,7 +169,7 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 #endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API && QT_STATIC
 }
 
-#if !defined Q_OS_WIN && !defined Q_OS_MAC
+#if !defined Q_OS_WIN && !defined Q_OS_MACOS
 [[nodiscard]] auto CheckHwLibs() {
 	auto list = std::deque{
 		AV_PIX_FMT_CUDA,
@@ -193,20 +196,68 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 	}
 	return list;
 }
-#endif // !Q_OS_WIN && !Q_OS_MAC
+#endif // !Q_OS_WIN && !Q_OS_MACOS
+
+[[nodiscard]] const auto &HwFormats() {
+#if defined Q_OS_WIN || defined Q_OS_MACOS
+	static const auto list = std::array{
+#ifdef Q_OS_WIN
+		AV_PIX_FMT_D3D11,
+		AV_PIX_FMT_DXVA2_VLD,
+		AV_PIX_FMT_CUDA,
+#elif defined Q_OS_MACOS // Q_OS_WIN
+		AV_PIX_FMT_VIDEOTOOLBOX,
+#endif // Q_OS_WIN || Q_OS_MACOS
+	};
+#else // Q_OS_WIN || Q_OS_MACOS
+	static const auto list = CheckHwLibs();
+#endif // !Q_OS_WIN && !Q_OS_MACOS
+	return list;
+}
+
+[[nodiscard]] bool HasHwConfig(not_null<const AVCodec*> codec) {
+	for (auto i = 0;; ++i) {
+		const auto config = avcodec_get_hw_config(codec, i);
+		if (!config) {
+			return false;
+		} else if (config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) {
+			for (const auto format : HwFormats()) {
+				if (format == config->pix_fmt) {
+					return true;
+				}
+			}
+		}
+	}
+}
+
+extern "C" AVBufferRef *CreateHwDevice(int backend) {
+	auto hwDeviceContext = (AVBufferRef*)nullptr;
+	const auto error = AvErrorWrap(av_hwdevice_ctx_create(
+		&hwDeviceContext,
+		static_cast<AVHWDeviceType>(backend),
+		nullptr,
+		nullptr,
+		0));
+	if (error) {
+		LogError(u"av_hwdevice_ctx_create"_q, error);
+		av_buffer_unref(&hwDeviceContext);
+	}
+	return hwDeviceContext;
+}
 
 [[nodiscard]] bool InitHw(AVCodecContext *context, AVHWDeviceType type) {
-	AVCodecContext *parent = static_cast<AVCodecContext*>(context->opaque);
-
-	auto hwDeviceContext = (AVBufferRef*)nullptr;
-	AvErrorWrap error = av_hwdevice_ctx_create(
-		&hwDeviceContext,
+	static constexpr auto callbacks = KomaruHwDeviceCallbacks{
+		&CreateHwDevice,
+		&av_buffer_ref,
+		&av_buffer_unref,
+	};
+	const auto hwDeviceContext = komaru_hw_decoder_device(
+		static_cast<KomaruHwDecoder*>(context->opaque),
 		type,
-		nullptr,
-		nullptr,
-		0);
-	if (error || !hwDeviceContext) {
-		LogError(u"av_hwdevice_ctx_create"_q, error);
+		uint32_t(std::max({ context->width, context->coded_width, 0 })),
+		uint32_t(std::max({ context->height, context->coded_height, 0 })),
+		&callbacks);
+	if (!hwDeviceContext) {
 		return false;
 	}
 	DEBUG_LOG(("Video Info: "
@@ -214,13 +265,9 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 		).arg(
 			av_hwdevice_get_type_name(type),
 			context->codec->name));
-	if (parent->hw_device_ctx) {
-		av_buffer_unref(&parent->hw_device_ctx);
-	}
-	parent->hw_device_ctx = av_buffer_ref(hwDeviceContext);
-	av_buffer_unref(&hwDeviceContext);
-
-	context->hw_device_ctx = parent->hw_device_ctx;
+	av_buffer_unref(&context->hw_device_ctx);
+	context->hw_device_ctx = hwDeviceContext;
+	context->extra_hw_frames = 2;
 	return true;
 }
 
@@ -236,20 +283,7 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 		}
 		return false;
 	};
-#if defined Q_OS_WIN || defined Q_OS_MAC
-	const auto list = std::array{
-#ifdef Q_OS_WIN
-		AV_PIX_FMT_D3D11,
-		AV_PIX_FMT_DXVA2_VLD,
-		AV_PIX_FMT_CUDA,
-#elif defined Q_OS_MAC // Q_OS_WIN
-		AV_PIX_FMT_VIDEOTOOLBOX,
-#endif // Q_OS_WIN || Q_OS_MAC
-	};
-#else // Q_OS_WIN || Q_OS_MAC
-	static const auto list = CheckHwLibs();
-#endif // !Q_OS_WIN && !Q_OS_MAC
-	for (const auto format : list) {
+	for (const auto format : HwFormats()) {
 		if (!has(format)) {
 			continue;
 		}
@@ -259,20 +293,18 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 			case AV_PIX_FMT_D3D11: return AV_HWDEVICE_TYPE_D3D11VA;
 			case AV_PIX_FMT_DXVA2_VLD: return AV_HWDEVICE_TYPE_DXVA2;
 			case AV_PIX_FMT_CUDA: return AV_HWDEVICE_TYPE_CUDA;
-#elif defined Q_OS_MAC // Q_OS_WIN
+#elif defined Q_OS_MACOS // Q_OS_WIN
 			case AV_PIX_FMT_VIDEOTOOLBOX:
 				return AV_HWDEVICE_TYPE_VIDEOTOOLBOX;
-#else // Q_OS_WIN || Q_OS_MAC
+#else // Q_OS_WIN || Q_OS_MACOS
 			case AV_PIX_FMT_VAAPI: return AV_HWDEVICE_TYPE_VAAPI;
 			case AV_PIX_FMT_VDPAU: return AV_HWDEVICE_TYPE_VDPAU;
 			case AV_PIX_FMT_CUDA: return AV_HWDEVICE_TYPE_CUDA;
-#endif // Q_OS_WIN || Q_OS_MAC
+#endif // Q_OS_WIN || Q_OS_MACOS
 			}
 			return AV_HWDEVICE_TYPE_NONE;
 		}();
-		if (type == AV_HWDEVICE_TYPE_NONE && context->hw_device_ctx) {
-			av_buffer_unref(&context->hw_device_ctx);
-		} else if (type != AV_HWDEVICE_TYPE_NONE && !InitHw(context, type)) {
+		if (type == AV_HWDEVICE_TYPE_NONE || !InitHw(context, type)) {
 			continue;
 		}
 #ifdef Q_OS_WIN
@@ -285,6 +317,8 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 #endif // Q_OS_WIN
 		return format;
 	}
+	av_buffer_unref(&context->hw_device_ctx);
+	komaru_hw_decoder_reset(static_cast<KomaruHwDecoder*>(context->opaque));
 	enum AVPixelFormat result = AV_PIX_FMT_NONE;
 	for (const enum AVPixelFormat *p = formats; *p != AV_PIX_FMT_NONE; p++) {
 		result = *p;
@@ -460,11 +494,23 @@ void FormatDeleter::operator()(AVFormatContext *value) {
 	}
 }
 
-const AVCodec *FindDecoder(not_null<AVCodecContext*> context) {
+const AVCodec *FindDecoder(
+		not_null<AVCodecContext*> context,
+		bool preferHw) {
 	// Force libvpx-vp9, because we need alpha channel support.
-	return (context->codec_id == AV_CODEC_ID_VP9)
-		? avcodec_find_decoder_by_name("libvpx-vp9")
-		: avcodec_find_decoder(context->codec_id);
+	if (context->codec_id == AV_CODEC_ID_VP9) {
+		return avcodec_find_decoder_by_name("libvpx-vp9");
+	} else if (preferHw) {
+		auto opaque = (void*)nullptr;
+		while (const auto codec = av_codec_iterate(&opaque)) {
+			if (codec->id == context->codec_id
+				&& av_codec_is_decoder(codec)
+				&& HasHwConfig(codec)) {
+				return codec;
+			}
+		}
+	}
+	return avcodec_find_decoder(context->codec_id);
 }
 
 int64_t MaxPixelsForAreaLimit(int64_t area) {
@@ -482,19 +528,20 @@ CodecPointer MakeCodecPointer(CodecDescriptor descriptor) {
 		LogError(u"avcodec_alloc_context3"_q);
 		return {};
 	}
-	const auto stream = descriptor.stream;
-	error = avcodec_parameters_to_context(context, stream->codecpar);
+	error = avcodec_parameters_to_context(context, descriptor.parameters);
 	if (error) {
 		LogError(u"avcodec_parameters_to_context"_q, error);
 		return {};
 	}
-	context->pkt_timebase = stream->time_base;
+	context->pkt_timebase = descriptor.timeBase;
 	if ((descriptor.videoMaxArea > 0)
 		&& (context->codec_type == AVMEDIA_TYPE_VIDEO)) {
 		context->max_pixels = MaxPixelsForAreaLimit(
 			descriptor.videoMaxArea);
 	}
-	if (OptionFFmpegMultiThread.value()) {
+	if (descriptor.threadCount > 0) {
+		context->thread_count = descriptor.threadCount;
+	} else if (descriptor.useThreadOption && OptionFFmpegMultiThread.value()) {
 		av_opt_set_int(
 			context,
 			"threads",
@@ -503,15 +550,22 @@ CodecPointer MakeCodecPointer(CodecDescriptor descriptor) {
 	}
 	av_opt_set_int(context, "refcounted_frames", 1, 0);
 
-	const auto codec = FindDecoder(context);
+	const auto codec = FindDecoder(context, descriptor.hwAllowed);
 	if (!codec) {
 		LogError(u"avcodec_find_decoder"_q, context->codec_id);
 		return {};
 	}
+	const auto software = descriptor.hwAllowed
+		? FindDecoder(context)
+		: codec;
 
-	if (descriptor.hwAllowed) {
+	const auto hwDecoder = descriptor.hwAllowed && HasHwConfig(codec)
+		? komaru_hw_decoder_new()
+		: nullptr;
+	if (hwDecoder) {
+		context->thread_type &= ~FF_THREAD_FRAME; // Keep one owner of the hardware context.
 		context->get_format = GetHwFormat;
-		context->opaque = context;
+		context->opaque = hwDecoder;
 	} else {
 		DEBUG_LOG(("Video Info: Using software \"%2\" decoder."
 			).arg(codec->name));
@@ -519,6 +573,65 @@ CodecPointer MakeCodecPointer(CodecDescriptor descriptor) {
 
 	if ((error = avcodec_open2(context, codec, nullptr))) {
 		LogError(u"avcodec_open2"_q, error);
+		if (software && software != codec) {
+			result.reset();
+			descriptor.hwAllowed = false;
+			return MakeCodecPointer(descriptor);
+		}
+		return {};
+	}
+	if (context->codec_type == AVMEDIA_TYPE_VIDEO) {
+		result.get_deleter().trackedVideo = true;
+		komaru_media_video_opened();
+	}
+	return result;
+}
+
+int ReceiveFrame(AVCodecContext *context, AVFrame *frame) {
+	const auto result = avcodec_receive_frame(context, frame);
+	if (result < 0 || !frame->hw_frames_ctx
+		|| context->get_format != GetHwFormat) {
+		return result;
+	}
+	const auto pool = reinterpret_cast<const AVHWFramesContext*>(
+		frame->hw_frames_ctx->data);
+	komaru_hw_decoder_note_pool(
+		static_cast<KomaruHwDecoder*>(context->opaque),
+		uint32_t(std::max(pool->initial_pool_size, 0)));
+	static const auto trackFrames = qEnvironmentVariableIsSet(
+		"KOMARU_MEDIA_STATS");
+	if (trackFrames && !frame->opaque_ref) {
+		frame->opaque_ref = av_buffer_create(
+			nullptr,
+			0,
+			&komaru_media_gpu_frame_closed,
+			nullptr,
+			0);
+		if (frame->opaque_ref) {
+			komaru_media_gpu_frame_opened();
+		}
+	}
+	return result;
+}
+
+void CodecParametersDeleter::operator()(AVCodecParameters *value) {
+	if (value) {
+		avcodec_parameters_free(&value);
+	}
+}
+
+CodecParametersPointer CopyCodecParameters(
+		not_null<const AVCodecParameters*> parameters) {
+	CodecParametersPointer result(avcodec_parameters_alloc());
+	if (!result) {
+		LogError(u"avcodec_parameters_alloc"_q);
+		return {};
+	}
+	const AvErrorWrap error(avcodec_parameters_copy(
+		result.get(),
+		parameters));
+	if (error) {
+		LogError(u"avcodec_parameters_copy"_q, error);
 		return {};
 	}
 	return result;
@@ -526,7 +639,16 @@ CodecPointer MakeCodecPointer(CodecDescriptor descriptor) {
 
 void CodecDeleter::operator()(AVCodecContext *value) {
 	if (value) {
+		const auto hwDecoder = (value->get_format == GetHwFormat)
+			? static_cast<KomaruHwDecoder*>(value->opaque)
+			: nullptr;
 		avcodec_free_context(&value);
+		if (hwDecoder) {
+			komaru_hw_decoder_free(hwDecoder);
+		}
+		if (trackedVideo) {
+			komaru_media_video_closed();
+		}
 	}
 }
 

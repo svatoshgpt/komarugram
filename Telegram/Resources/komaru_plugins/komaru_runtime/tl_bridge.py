@@ -70,12 +70,35 @@ class LazyPeer:
 
 
 class LazyUser(TLObject):
-    def __init__(self, user_id):
-        super().__init__(id=int(user_id), access_hash=0)
+    def __init__(self, user_id, **extra):
+        fields = {"id": int(user_id), "access_hash": 0}
+        fields.update(extra)
+        super().__init__(**fields)
+
+
+_PEER_CACHE = {}
+
+
+def cache_peer_info(peer_id, **fields):
+    try:
+        key = int(peer_id)
+    except (TypeError, ValueError):
+        return
+    entry = _PEER_CACHE.setdefault(key, {})
+    for k, v in fields.items():
+        if v is not None and v != "":
+            entry[k] = v
 
 
 class MessagesController:
     """The few MessagesController calls request-building plugins make."""
+
+    def __init__(self, account=None):
+        self._account = account
+
+    @classmethod
+    def getInstance(cls, account=None):
+        return cls(account)
 
     def getInputPeer(self, peer_id):
         return LazyPeer(getattr(peer_id, "id", peer_id))
@@ -84,15 +107,215 @@ class MessagesController:
     getInputChannel = getInputPeer
 
     def getUser(self, user_id):
-        return LazyUser(user_id)
+        try:
+            uid = int(user_id)
+        except (TypeError, ValueError):
+            uid = 0
+        cached = _PEER_CACHE.get(uid, {})
+        return LazyUser(uid, **cached)
 
     def getChat(self, chat_id):
-        return TLObject(id=int(chat_id))
+        try:
+            cid = int(chat_id)
+        except (TypeError, ValueError):
+            cid = 0
+        cached = _PEER_CACHE.get(cid) or _PEER_CACHE.get(-cid) or _PEER_CACHE.get(-(1000000000000 + cid)) or {}
+        return TLObject(id=cid, **cached)
+
+    def deleteMessages(self, message_ids, *args, **kwargs):
+        from komaru_runtime import context
+        manager = context.manager()
+        if manager is None or not message_ids:
+            return
+        ids = list(message_ids) if isinstance(message_ids, (list, tuple, set)) else [message_ids]
+        dialog_id = kwargs.get("dialog_id") or kwargs.get("peer")
+
+        async def do_delete():
+            client = await manager.accounts.telethon(self._account)
+            if dialog_id is not None:
+                peer = await LazyPeer(dialog_id).resolve(client)
+                await client.delete_messages(peer, ids)
+            else:
+                await client.delete_messages(None, ids)
+
+        manager.spawn(context.current_record(), do_delete())
+
+    def markDialogAsRead(self, dialog_id, *args, **kwargs):
+        from komaru_runtime import context
+        manager = context.manager()
+        if manager is None:
+            return
+
+        async def do_read():
+            client = await manager.accounts.telethon(self._account)
+            peer = await LazyPeer(dialog_id).resolve(client)
+            await client.send_read_acknowledge(peer)
+
+        manager.spawn(context.current_record(), do_read())
 
     def __getattr__(self, name):
         if name.startswith("__") and name.endswith("__"):
             raise AttributeError(name)
         return lambda *args, **kwargs: None
+
+
+_ENTITY_MAP = {
+    "bold": ("TL_messageEntityBold", "MessageEntityBold", None),
+    "italic": ("TL_messageEntityItalic", "MessageEntityItalic", None),
+    "underline": ("TL_messageEntityUnderline", "MessageEntityUnderline", None),
+    "strikeout": ("TL_messageEntityStrike", "MessageEntityStrike", None),
+    "code": ("TL_messageEntityCode", "MessageEntityCode", None),
+    "pre": ("TL_messageEntityPre", "MessageEntityPre", "language"),
+    "spoiler": ("TL_messageEntitySpoiler", "MessageEntitySpoiler", None),
+    "blockquote": ("TL_messageEntityBlockquote", "MessageEntityBlockquote", "collapsed"),
+    "custom_url": ("TL_messageEntityTextUrl", "MessageEntityTextUrl", "url"),
+    "url": ("TL_messageEntityUrl", "MessageEntityUrl", None),
+    "email": ("TL_messageEntityEmail", "MessageEntityEmail", None),
+    "hashtag": ("TL_messageEntityHashtag", "MessageEntityHashtag", None),
+    "cashtag": ("TL_messageEntityCashtag", "MessageEntityCashtag", None),
+    "mention": ("TL_messageEntityMention", "MessageEntityMention", None),
+    "mention_name": ("TL_messageEntityMentionName", "MessageEntityMentionName", "user_id"),
+    "custom_emoji": ("TL_messageEntityCustomEmoji", "MessageEntityCustomEmoji", "document_id"),
+    "bot_command": ("TL_messageEntityBotCommand", "MessageEntityBotCommand", None),
+}
+
+_TL_NAME_TO_KEY = {}
+for _k, (_tl, _tt, _extra) in _ENTITY_MAP.items():
+    _TL_NAME_TO_KEY[_tl] = (_k, _extra)
+    _TL_NAME_TO_KEY[_tt] = (_k, _extra)
+
+
+def entities_from_json(items):
+    result = []
+    for entry in (items or ()):
+        kind = str(entry.get("type") or "")
+        spec = _ENTITY_MAP.get(kind)
+        if not spec:
+            continue
+        tl_name, _, extra_field = spec
+        cls = getattr(TLRPC, tl_name)
+        kwargs = {
+            "offset": int(entry.get("offset") or 0),
+            "length": int(entry.get("length") or 0),
+        }
+        data = entry.get("data")
+        if extra_field == "user_id" and data:
+            try:
+                kwargs["user_id"] = int(data)
+            except (TypeError, ValueError):
+                pass
+        elif extra_field == "document_id" and data:
+            try:
+                kwargs["document_id"] = int(data)
+            except (TypeError, ValueError):
+                pass
+        elif extra_field == "collapsed":
+            kwargs["collapsed"] = bool(data == "1" or data is True)
+        elif extra_field and data is not None:
+            kwargs[extra_field] = str(data)
+        result.append(cls(**kwargs))
+    return result
+
+
+def entities_to_json(entities):
+    result = []
+    for ent in (entities or ()):
+        if isinstance(ent, dict):
+            result.append(ent)
+            continue
+        cls_name = type(ent).__name__
+        mapped = _TL_NAME_TO_KEY.get(cls_name)
+        if not mapped:
+            continue
+        kind, extra_field = mapped
+        item = {
+            "type": kind,
+            "offset": int(getattr(ent, "offset", 0) or 0),
+            "length": int(getattr(ent, "length", 0) or 0),
+        }
+        if extra_field:
+            val = getattr(ent, extra_field, None)
+            if val is not None:
+                if extra_field == "collapsed":
+                    item["data"] = "1" if val else ""
+                else:
+                    item["data"] = str(val)
+        result.append(item)
+    return result
+
+
+def to_telethon_entities(entities):
+    from telethon.tl import types as tl_types
+    from telethon.tl.tlobject import TLObject as TelethonObject
+    result = []
+    for ent in (entities or ()):
+        if isinstance(ent, TelethonObject):
+            result.append(ent)
+            continue
+        if isinstance(ent, dict):
+            converted = entities_from_json([ent])
+            if not converted:
+                continue
+            ent = converted[0]
+        cls_name = type(ent).__name__
+        mapped = _TL_NAME_TO_KEY.get(cls_name)
+        if not mapped:
+            continue
+        kind, extra_field = mapped
+        _, tt_name, _ = _ENTITY_MAP[kind]
+        tt_cls = getattr(tl_types, tt_name, None)
+        if tt_cls is None:
+            continue
+        kwargs = {
+            "offset": int(getattr(ent, "offset", 0) or 0),
+            "length": int(getattr(ent, "length", 0) or 0),
+        }
+        if extra_field:
+            val = getattr(ent, extra_field, None)
+            if extra_field == "language":
+                kwargs["language"] = str(val or "")
+            elif extra_field == "collapsed":
+                kwargs["collapsed"] = bool(val)
+            elif val is not None:
+                kwargs[extra_field] = val
+        try:
+            result.append(tt_cls(**kwargs))
+        except Exception:
+            pass
+    return result
+
+
+def build_message_object(payload):
+    from org.telegram.messenger import MessageObject
+    msg_id = int(payload.get("message_id") or 0)
+    dialog_id = int(payload.get("dialog_id") or 0)
+    sender_id = int(payload.get("sender_id") or 0)
+    text = str(payload.get("text") or "")
+    out = bool(payload.get("out", False))
+    date = int(payload.get("date") or 0)
+    reply_to_id = int(payload.get("reply_to") or 0)
+    ents = entities_from_json(payload.get("entities") or [])
+    reply_header = TLRPC.TL_messageReplyHeader(reply_to_msg_id=reply_to_id) if reply_to_id else None
+    owner = TLRPC.TL_message(
+        id=msg_id,
+        message=text,
+        out=out,
+        date=date,
+        peer_id=dialog_id,
+        from_id=sender_id,
+        reply_to=reply_header,
+        entities=ents,
+    )
+    return MessageObject(
+        owner=owner,
+        id=msg_id,
+        dialogId=dialog_id,
+        senderId=sender_id,
+        messageText=text,
+        text=text,
+        caption=text,
+        replyToMsgId=reply_to_id,
+    )
 
 
 def _upper(name):

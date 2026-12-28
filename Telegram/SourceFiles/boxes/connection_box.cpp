@@ -7,54 +7,57 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/connection_box.h"
 
-#include "base/call_delayed.h"
+#include "ayu/features/komaru/komaru_ws_proxy.h"
+#include "ayu/komaru_strings.h"
 #include "base/qt/qt_key_modifiers.h"
+#include "base/call_delayed.h"
 #include "base/qthelp_regex.h"
 #include "base/qthelp_url.h"
 #include "base/weak_ptr.h"
+#include "boxes/abstract_box.h" // Ui::show().
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/local_url_handlers.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_session.h"
+#include "mtproto/web_proxy/web_proxy_transport.h"
 #include "mtproto/facade.h"
 #include "mtproto/mtproto_config.h"
 #include "mtproto/proxy_check.h"
-#include "mtproto/web_proxy/web_proxy_transport.h"
 #include "qr/qr_generate.h"
 #include "settings/settings_common.h"
 #include "storage/localstorage.h"
-#include "ui/basic_click_handlers.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/peer_qr_box.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/radial_animation.h"
 #include "ui/effects/round_checkbox.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/checkbox.h"
-#include "ui/widgets/dropdown_menu.h"
-#include "ui/widgets/discrete_sliders.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/fields/number_input.h"
 #include "ui/widgets/fields/password_input.h"
-#include "ui/widgets/labels.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/discrete_sliders.h"
+#include "ui/widgets/dropdown_menu.h"
+#include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/selecting_scroll.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/table_layout.h"
 #include "ui/wrap/vertical_layout.h"
-#include "ui/vertical_list.h"
+#include "ui/basic_click_handlers.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
 #include "ui/ui_utility.h"
-#include "boxes/abstract_box.h" // Ui::show().
+#include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_connection_box.h"
@@ -670,6 +673,127 @@ private:
 
 };
 
+class WebSocketProxyRow final : public Ui::RippleButton {
+public:
+	WebSocketProxyRow(
+		QWidget *parent,
+		Fn<void(QString)> showError);
+
+	void syncState();
+
+protected:
+	void paintEvent(QPaintEvent *e) override;
+	int resizeGetHeight(int newWidth) override;
+
+private:
+	Ui::RadioView _radio;
+	int _pingMs = 0; // 0 = checking, >0 = ms, -1 = unavailable
+	bool _connecting = false;
+};
+
+WebSocketProxyRow::WebSocketProxyRow(
+	QWidget *parent,
+	Fn<void(QString)> showError)
+: Ui::RippleButton(parent, st::proxyRowRipple)
+, _radio(st::defaultRadio, KomaruWsProxy::IsActive(), [=] { update(); })
+, _connecting(KomaruWsProxy::IsConnecting()) {
+	setClickedCallback([=, showError = std::move(showError)] {
+		if (KomaruWsProxy::IsActive() || KomaruWsProxy::IsConnecting()) {
+			return;
+		}
+		_connecting = true;
+		update();
+		const auto weak = base::make_weak(this);
+		KomaruWsProxy::Enable([=](QString error) {
+			if (const auto strong = weak.get()) {
+				strong->syncState();
+			}
+			if (!error.isEmpty() && showError) {
+				showError(error);
+			}
+		});
+	});
+
+	KomaruWsProxy::StateChanged(
+	) | rpl::on_next([=] {
+		syncState();
+	}, lifetime());
+
+	const auto weak = base::make_weak(this);
+	KomaruWsProxy::Ping([=](int ms) {
+		if (const auto strong = weak.get()) {
+			strong->_pingMs = ms;
+			strong->update();
+		}
+	});
+}
+
+void WebSocketProxyRow::syncState() {
+	_connecting = KomaruWsProxy::IsConnecting();
+	_radio.setChecked(KomaruWsProxy::IsActive(), anim::type::normal);
+	update();
+}
+
+int WebSocketProxyRow::resizeGetHeight(int newWidth) {
+	return st::proxyRowPadding.top()
+		+ st::semiboldFont->height
+		+ st::proxyRowSkip
+		+ st::normalFont->height
+		+ st::proxyRowPadding.bottom();
+}
+
+void WebSocketProxyRow::paintEvent(QPaintEvent *e) {
+	auto p = Painter(this);
+	paintRipple(p, 0, 0);
+
+	const auto radioSize = _radio.getSize();
+	const auto radioLeft = st::proxyRowPadding.left();
+	const auto radioTop = (height() - radioSize.height()) / 2;
+	_radio.paint(p, radioLeft, radioTop, width());
+
+	const auto rightText = _connecting
+		? Komaru::Text("ws_proxy_connecting")
+		: (_pingMs > 0)
+		? Komaru::Text("ws_proxy_ms").replace(
+			u"{ms}"_q,
+			QString::number(_pingMs))
+		: (_pingMs < 0)
+		? Komaru::Text("ws_proxy_unavailable")
+		: u"…"_q;
+	const auto rightWidth = st::normalFont->width(rightText);
+	const auto rightPadding = st::proxyRowPadding.left();
+	const auto rightX = width() - rightPadding - rightWidth;
+	const auto rightY = (height() - st::normalFont->height) / 2
+		+ st::normalFont->ascent;
+
+	p.setFont(st::normalFont);
+	p.setPen((_pingMs > 0 && !_connecting)
+		? st::proxyRowStatusFgOnline
+		: (_pingMs < 0 && !_connecting)
+		? st::proxyRowStatusFgOffline
+		: st::proxyRowStatusFg);
+	p.drawText(rightX, rightY, rightText);
+
+	const auto textLeft = radioLeft + st::proxyRowIconSkip;
+	const auto available = std::max(0, rightX - st::proxyRowPadding.right() - textLeft);
+	auto top = st::proxyRowPadding.top();
+
+	p.setFont(st::semiboldFont);
+	p.setPen(st::proxyRowTitleFg);
+	p.drawText(
+		textLeft,
+		top + st::semiboldFont->ascent,
+		st::semiboldFont->elided(Komaru::Text("ws_proxy_title"), available));
+	top += st::semiboldFont->height + st::proxyRowSkip;
+
+	p.setFont(st::normalFont);
+	p.setPen(st::proxyRowStatusFg);
+	p.drawText(
+		textLeft,
+		top + st::normalFont->ascent,
+		st::normalFont->elided(Komaru::Text("ws_proxy_subtitle"), available));
+}
+
 class ProxiesBox : public Ui::BoxContent {
 public:
 	using View = ProxiesBoxController::ItemView;
@@ -1063,7 +1187,7 @@ void ProxyRow::paintChosen(Painter &p) {
 		+ (radio.diameter - size) / 2;
 	const auto half = radio.thickness / 2.;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	auto pen = QPen(radio.untoggledFg);
 	pen.setWidth(radio.thickness);
 	p.setPen(pen);
@@ -1101,7 +1225,7 @@ void ProxyRow::paintRadio(Painter &p) {
 	const auto _st = &st::defaultRadio;
 	const auto set = _setAnimation.value(_set ? 1. : 0.);
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto left = st::proxyRowPadding.left();
 	const auto top = (height() - _st->diameter - _st->thickness) / 2;
@@ -1430,12 +1554,33 @@ void ProxiesBox::setupContent() {
 			st::proxyAboutPadding),
 		style::margins(0, 0, 0, st::proxyRowPadding.top()));
 
+	const auto wsRow = inner->add(
+		object_ptr<WebSocketProxyRow>(
+			inner,
+			[=](QString error) {
+				uiShow()->showToast(std::move(error));
+			}));
+	_controller->proxySettingsValue(
+	) | rpl::on_next([=](ProxyData::Settings) {
+		wsRow->syncState();
+	}, wsRow->lifetime());
+	Core::App().proxyChanges(
+	) | rpl::on_next([=] {
+		if (!KomaruWsProxy::IsActive()) {
+			KomaruWsProxy::Disable();
+		}
+		wsRow->syncState();
+	}, wsRow->lifetime());
+
 	_wrap = inner->add(std::move(_initialWrap));
 	inner->add(object_ptr<Ui::FixedHeightWidget>(
 		inner,
 		st::proxyRowPadding.bottom()));
 
 	_proxySettings->setChangedCallback([=](ProxyData::Settings value) {
+		if (value != ProxyData::Settings::Enabled && KomaruWsProxy::IsActive()) {
+			KomaruWsProxy::Disable();
+		}
 		if (!_controller->setProxySettings(value)) {
 			_proxySettings->setValue(_settings.settings());
 			addNewProxy();
@@ -2046,6 +2191,19 @@ void ProxyBox::setupSocketAddress(const ProxyData &data) {
 		tr::lng_connection_port_ph(),
 		data.port ? QString::number(data.port) : QString(),
 		65535);
+	{
+		// The field is at least as wide as its placeholder.
+		const auto &st = st::connectionPortInputField;
+		const auto placeholder = st.placeholderFont->width(
+			tr::lng_connection_port_ph(tr::now))
+			+ st.textMargins.left()
+			+ st.textMargins.right()
+			+ st.placeholderMargins.left()
+			+ st.placeholderMargins.right();
+		if (placeholder > _port->width()) {
+			_port->resize(placeholder, _port->height());
+		}
+	}
 	address->widthValue(
 	) | rpl::on_next([=](int width) {
 		_port->moveToRight(0, 0);
@@ -2591,6 +2749,12 @@ object_ptr<Ui::BoxContent> ProxiesBoxController::create(
 	for (const auto &item : _list) {
 		updateView(item);
 	}
+	KomaruWsProxy::StateChanged(
+	) | rpl::on_next([=] {
+		for (const auto &item : _list) {
+			updateView(item);
+		}
+	}, result->lifetime());
 	return result;
 }
 
@@ -2674,6 +2838,9 @@ void ProxiesBoxController::applyItem(int id) {
 		return;
 	}
 
+	if (KomaruWsProxy::IsActive()) {
+		KomaruWsProxy::Disable();
+	}
 	auto j = findByProxy(_settings.selected());
 
 	Core::App().setCurrentProxy(

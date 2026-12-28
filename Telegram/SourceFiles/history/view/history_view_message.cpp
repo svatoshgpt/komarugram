@@ -9,63 +9,65 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_suggest_post.h"
 #include "api/api_transcribes.h"
-#include "base/options.h"
 #include "base/qt/qt_key_modifiers.h"
+#include "base/options.h"
 #include "base/unixtime.h"
+#include "boxes/peers/tag_info_box.h"
+#include "boxes/premium_preview_box.h"
+#include "boxes/share_box.h"
 #include "core/application.h"
 #include "core/click_handler_types.h" // ClickHandlerContext
 #include "core/ui_integration.h"
 #include "core/update_checker.h"
-#include "history/view/history_view_cursor_state.h"
-#include "history/history_item_components.h"
-#include "history/history_item_helpers.h"
 #include "history/view/media/history_view_media_generic.h"
-#include "history/view/media/history_view_web_page.h"
 #include "history/view/media/history_view_suggest_decision.h"
+#include "history/view/media/history_view_web_page.h"
 #include "history/view/reactions/history_view_reactions.h"
 #include "history/view/reactions/history_view_reactions_button.h"
-#include "history/view/history_view_reply_button.h"
+#include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_group_call_bar.h" // UserpicInRow.
 #include "history/view/history_view_reply.h"
+#include "history/view/history_view_reply_button.h"
 #include "history/view/history_view_rich_quote.h"
-#include "history/view/history_view_transcribe_button.h"
 #include "history/view/history_view_summary_header.h"
+#include "history/view/history_view_transcribe_button.h"
 #include "history/view/history_view_view_button.h" // ViewButton.
+#include "history/view/history_view_visit_actions.h"
 #include "history/history.h"
+#include "history/history_item_components.h"
+#include "history/history_item_helpers.h"
 #include "iv/markdown/iv_markdown_article_text.h"
 #include "iv/markdown/iv_markdown_prepare_links.h"
 #include "iv/iv_instance.h"
 #include "iv/iv_rich_page.h"
-#include "boxes/premium_preview_box.h"
-#include "boxes/share_box.h"
-#include "boxes/peers/tag_info_box.h"
 #include "ui/chat/torn_edge.h"
 #include "ui/effects/reaction_fly_animation.h"
 #include "ui/effects/ripple_animation.h"
-#include "ui/text/text_utilities.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/text/text_extended_data.h"
+#include "ui/text/text_utilities.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
 //#include "ui/round_rect.h"
+#include "api/api_rich_tasks.h"
+#include "apiwrap.h"
 #include "data/components/factchecks.h"
 #include "data/components/sponsored_messages.h"
-#include "data/data_session.h"
-#include "data/data_user.h"
-#include "data/data_chat.h"
 #include "data/data_channel.h"
+#include "data/data_chat.h"
 #include "data/data_forum_topic.h"
 #include "data/data_message_reactions.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
 #include "lang/lang_keys.h"
-#include "mainwidget.h"
 #include "main/main_session.h"
+#include "mainwidget.h"
 #include "settings/sections/settings_premium.h"
 #include "ui/text/text_options.h"
 #include "ui/painter.h"
 #include "ui/unread_badge.h"
 #include "window/window_session_controller.h"
-#include "apiwrap.h"
-#include "api/api_rich_tasks.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_chat_style.h"
@@ -76,7 +78,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/features/filters/filters_controller.h"
+#include "ayu/features/komaru/komaru_badges.h"
 #include "ayu/features/message_shot/message_shot.h"
+#include "ayu/utils/telegram_helpers.h"
 #include "styles/style_ayu_icons.h"
 
 
@@ -104,6 +108,65 @@ constexpr auto kMinWidthAppearDuration = crl::time(160);
 [[nodiscard]] DocumentId FromNameVerificationId(PeerData *from) {
 	const auto details = from ? from->botVerifyDetails() : nullptr;
 	return details ? details->iconId : 0;
+}
+
+struct FromNameBadges {
+	bool hasPremium = false;
+	EmojiStatusId tgStatusId;
+	const KomaruBadges::Entry *devFace = nullptr;
+	const KomaruBadges::Entry *supFace = nullptr;
+	std::vector<uint64> komaruStatuses;
+	EmojiStatusId exteraCustomId;
+	bool exteraOfficial = false;
+	bool exteraSupporter = false;
+
+	[[nodiscard]] bool hasExtera() const {
+		return exteraCustomId || exteraOfficial || exteraSupporter;
+	}
+	[[nodiscard]] int count() const {
+		return (hasPremium ? 1 : 0)
+			+ (devFace ? 1 : 0)
+			+ (supFace ? 1 : 0)
+			+ int(komaruStatuses.size())
+			+ (hasExtera() ? 1 : 0);
+	}
+	explicit operator bool() const {
+		return count() > 0;
+	}
+};
+
+[[nodiscard]] FromNameBadges ResolveFromNameKomaruBadge(
+		PeerData *from,
+		EmojiStatusId tgStatusId = {}) {
+	FromNameBadges result;
+	if (!from) {
+		return result;
+	}
+	const auto &settings = AyuSettings::getInstance();
+	if (!settings.hidePremiumStatuses()) {
+		result.tgStatusId = tgStatusId;
+		result.hasPremium = bool(tgStatusId) || from->isPremium();
+	}
+	if (settings.hideExteraBadges() || AyuFeatures::MessageShot::isTakingShot()) {
+		return result;
+	}
+	const auto bareId = getBareID(from);
+	result.devFace = KomaruBadges::Developer(bareId);
+	result.supFace = KomaruBadges::Supporter(bareId);
+	result.komaruStatuses = KomaruBadges::Statuses(bareId);
+	if (isCustomBadgePeer(bareId)) {
+		const auto custom = getCustomBadge(bareId);
+		if (custom.emojiStatusId) {
+			result.exteraCustomId = custom.emojiStatusId;
+			return result;
+		}
+	}
+	if (isExteraPeer(bareId)) {
+		result.exteraOfficial = true;
+	} else if (isSupporterPeer(bareId)) {
+		result.exteraSupporter = true;
+	}
+	return result;
 }
 
 [[nodiscard]] int FromNameVerificationSkip(
@@ -582,8 +645,19 @@ struct Message::CommentsButton {
 struct Message::FromNameStatus {
 	EmojiStatusId id;
 	std::unique_ptr<Ui::Text::CustomEmoji> custom;
+	struct Status {
+		EmojiStatusId id;
+		std::unique_ptr<Ui::Text::CustomEmoji> emoji;
+	};
+	std::vector<Status> statuses;
+	EmojiStatusId exteraId;
+	std::unique_ptr<Ui::Text::CustomEmoji> exteraCustom;
 	ClickHandlerPtr link;
-	int skip = 0;
+	ClickHandlerPtr premiumLink;
+
+	[[nodiscard]] bool hasEmoji() const {
+		return custom || !statuses.empty() || exteraCustom;
+	}
 };
 
 struct Message::RightAction {
@@ -678,7 +752,7 @@ Message::Message(
 Message::~Message() {
 	if (_comments
 		|| _fromNameVerification
-		|| (_fromNameStatus && _fromNameStatus->custom)) {
+		|| (_fromNameStatus && _fromNameStatus->hasEmoji())) {
 		_comments = nullptr;
 		_fromNameVerification = nullptr;
 		_fromNameStatus = nullptr;
@@ -818,7 +892,8 @@ void Message::activateRichPagePreparedLink(
 			Core::App().iv().openWithIvPreferred(
 				controller,
 				target,
-				context.other);
+				context.other,
+				VisitIvShownCallback(context.other));
 		} else {
 			UrlClickHandler::Open(target, context.other);
 		}
@@ -1651,12 +1726,15 @@ QSize Message::performCountOptimalSize() {
 				const auto &name = from
 					? _fromName
 					: item->displayHiddenSenderInfo()->nameText();
+				const auto badgesCount = _fromNameStatus
+					? ResolveFromNameKomaruBadge(
+						from,
+						from ? fromNameStatusId(from) : EmojiStatusId()).count()
+					: 0;
 				auto namew = st::msgPadding.left()
 					+ FromNameVerificationSkip(FromNameVerificationId(from))
 					+ name.maxWidth()
-					+ (_fromNameStatus
-						? st::dialogsPremiumIcon.icon.width()
-						: 0)
+					+ (badgesCount * Ui::PeerBadge::StatusWidth())
 					+ st::msgPadding.right();
 				if (via && !displayForwardedFrom()) {
 					namew += st::msgServiceFont->spacew + via->maxWidth
@@ -2586,7 +2664,7 @@ void Message::paintCommentsButton(
 		p.setBrush(stm->msgFileBg);
 
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(style::rtlrect(left + views->replies.textWidth + st::mediaUnreadSkip, textTop + st::mediaUnreadTop, st::mediaUnreadSize, st::mediaUnreadSize, width));
 		}
 	}
@@ -2661,56 +2739,130 @@ void Message::paintFromName(
 		}
 		return &info->nameText();
 	}();
-	const auto &settings = AyuSettings::getInstance();
-	const auto hidePremiumStatuses = settings.hidePremiumStatuses();
-	const auto statusWidth = _fromNameStatus && !hidePremiumStatuses
-		? st::dialogsPremiumIcon.icon.width()
-		: 0;
+	const auto tgStatusId = (!AyuSettings::getInstance().hidePremiumStatuses() && from)
+		? fromNameStatusId(from)
+		: EmojiStatusId();
+	const auto badges = ResolveFromNameKomaruBadge(from, tgStatusId);
+	const auto badgeStep = Ui::PeerBadge::StatusWidth();
+	const auto badgeSize = Ui::PeerBadge::StatusSize();
+	const auto badgeCount = _fromNameStatus ? badges.count() : 0;
+	const auto statusWidth = std::min(
+		badgeCount,
+		std::max(availableWidth / badgeStep, 0)) * badgeStep;
 	const auto via = item->Get<HistoryMessageVia>();
 	const auto viaShown = via && !displayForwardedFrom() && via->width;
 	const auto viaSkipWidth = viaShown
 		? (via->width + st::msgServiceFont->spacew)
 		: 0;
 	const auto nameAvailableWidth = std::max(
-		((statusWidth && availableWidth > statusWidth)
-			? (availableWidth - statusWidth)
-			: availableWidth) - viaSkipWidth,
+		availableWidth - statusWidth - viaSkipWidth,
 		0);
-	if (statusWidth && availableWidth > statusWidth) {
-		const auto x = availableLeft
+	if (statusWidth) {
+		auto cursorX = availableLeft
 			+ std::min(nameAvailableWidth, nameText->maxWidth());
+		const auto endX = cursorX + statusWidth;
 		const auto y = trect.top();
 		auto color = nameFg;
 		color.setAlpha(115);
-		const auto id = from ? fromNameStatusId(from) : EmojiStatusId();
-		if (_fromNameStatus->id != id) {
+
+		const auto hadAny = _fromNameStatus->hasEmoji();
+		const auto syncCustom = [&](
+				EmojiStatusId &cachedId,
+				std::unique_ptr<Ui::Text::CustomEmoji> &cachedEmoji,
+				EmojiStatusId targetId) {
+			if (cachedId == targetId) {
+				return;
+			}
 			const auto that = const_cast<Message*>(this);
-			_fromNameStatus->custom = id
+			cachedEmoji = targetId
 				? MakeWrappedEmoji<Ui::Text::LimitedLoopsEmoji>(
 					history()->owner().customEmojiManager().create(
-						Data::EmojiStatusCustomId(id),
+						Data::EmojiStatusCustomId(targetId),
 						[=] { that->customEmojiRepaint(); }),
 					kPlayStatusLimit)
 				: nullptr;
-			if (id && !_fromNameStatus->id) {
-				history()->owner().registerHeavyViewPart(that);
-			} else if (!id && _fromNameStatus->id) {
-				that->checkHeavyPart();
-			}
-			_fromNameStatus->id = id;
-		}
-		if (_fromNameStatus->custom) {
-			clearCustomEmojiRepaint();
-			_fromNameStatus->custom->paint(p, {
-				.textColor = color,
-				.now = context.now,
-				.position = QPoint(
-					x - 2 * _fromNameStatus->skip,
-					y + _fromNameStatus->skip),
-				.paused = context.paused || On(PowerSaving::kEmojiStatus),
+			cachedId = targetId;
+		};
+
+		auto &status = *_fromNameStatus;
+		syncCustom(status.id, status.custom, badges.tgStatusId);
+		status.statuses.resize(badges.komaruStatuses.size());
+		for (auto i = size_t(); i != status.statuses.size(); ++i) {
+			auto &slot = status.statuses[i];
+			syncCustom(slot.id, slot.emoji, EmojiStatusId{
+				.documentId = badges.komaruStatuses[i],
 			});
-		} else if (from && from->isPremium()) {
-			st::dialogsPremiumIcon.icon.paint(p, x, y, width(), color);
+		}
+		syncCustom(status.exteraId, status.exteraCustom, badges.exteraCustomId);
+		if (status.hasEmoji() != hadAny) {
+			const auto that = const_cast<Message*>(this);
+			if (hadAny) {
+				that->checkHeavyPart();
+			} else {
+				history()->owner().registerHeavyViewPart(that);
+			}
+		}
+
+		const auto nextRect = [&] {
+			const auto rect = QRect(
+				cursorX + st::dialogsPeerStatusSkip,
+				y + (st::msgNameFont->height - badgeSize) / 2,
+				badgeSize,
+				badgeSize);
+			cursorX += badgeStep;
+			return rect;
+		};
+		const auto paintCustomAt = [&](const auto &emoji) {
+			if (cursorX >= endX) {
+				return;
+			}
+			const auto rect = nextRect();
+			if (emoji) {
+				clearCustomEmojiRepaint();
+				emoji->paint(p, {
+					.textColor = nameFg,
+					.now = context.now,
+					.position = rect.topLeft(),
+					.paused = context.paused || On(PowerSaving::kEmojiStatus),
+				});
+			}
+		};
+		const auto paintIcon = [&](const style::icon &icon, QColor tint) {
+			if (cursorX >= endX) {
+				return;
+			}
+			const auto rect = nextRect();
+			icon.paint(
+				p,
+				rect.x() + (rect.width() - icon.width()) / 2,
+				rect.y() + (rect.height() - icon.height()) / 2,
+				width(),
+				tint);
+		};
+		if (badges.tgStatusId) {
+			paintCustomAt(status.custom);
+		} else if (badges.hasPremium) {
+			paintIcon(st::dialogsPremiumIcon.icon, color);
+		}
+		for (const auto face : { badges.devFace, badges.supFace }) {
+			if (face && cursorX < endX) {
+				KomaruBadges::Paint(
+					p,
+					nextRect(),
+					*face,
+					(context.paused || !KomaruBadges::Animated()) ? 0 : context.now,
+					nameFg);
+			}
+		}
+		for (const auto &slot : status.statuses) {
+			paintCustomAt(slot.emoji);
+		}
+		if (badges.exteraCustomId) {
+			paintCustomAt(status.exteraCustom);
+		} else if (badges.exteraOfficial) {
+			paintIcon(st::dialogsExteraOfficialIcon.icon, nameFg);
+		} else if (badges.exteraSupporter) {
+			paintIcon(st::dialogsExteraSupporterIcon.icon, nameFg);
 		}
 	}
 	p.setFont(st::msgNameFont);
@@ -2749,9 +2901,8 @@ void Message::paintFromName(
 		.elisionLines = 1,
 	});
 	const auto skipWidth = nameWidth
-		+ (_fromNameStatus && !hidePremiumStatuses
-			? (st::dialogsPremiumIcon.icon.width()
-				+ st::msgServiceFont->spacew)
+		+ (statusWidth
+			? (statusWidth + st::msgServiceFont->spacew)
 			: 0)
 		+ st::msgServiceFont->spacew;
 	availableLeft += skipWidth;
@@ -3329,6 +3480,8 @@ void Message::paintRichText(
 		std::clamp(viewportClip.bottom() + 1, 0, visibleHeight));
 	auto articleContext = Iv::Markdown::MarkdownArticlePaintContext(
 		context).translated(-rect.topLeft());
+	articleContext.suppressInteractiveControls
+		= (Message::context() == HistoryView::Context::MediaEditor);
 	if (context.messageSelection && context.messageSelection->isRichPage()) {
 		articleContext.selectionState.selection
 			= context.messageSelection->richPage.selection;
@@ -3991,7 +4144,7 @@ void Message::createTopicButtonRipple() {
 bool Message::hasHeavyPart() const {
 	return _comments
 		|| _fromNameVerification
-		|| (_fromNameStatus && _fromNameStatus->custom)
+		|| (_fromNameStatus && _fromNameStatus->hasEmoji())
 		|| Element::hasHeavyPart();
 }
 
@@ -4002,6 +4155,9 @@ void Message::unloadHeavyPart() {
 	if (_fromNameStatus) {
 		_fromNameStatus->custom = nullptr;
 		_fromNameStatus->id = EmojiStatusId();
+		_fromNameStatus->statuses.clear();
+		_fromNameStatus->exteraCustom = nullptr;
+		_fromNameStatus->exteraId = EmojiStatusId();
 	}
 	if (const auto summaryHeader = Get<SummaryHeader>()) {
 		summaryHeader->unloadHeavyPart();
@@ -4420,51 +4576,50 @@ bool Message::getStateFromName(
 			}
 		}();
 
-		const auto statusWidth = (from && _fromNameStatus)
-			? st::dialogsPremiumIcon.icon.width()
-			: 0;
+		const auto badges = (from && _fromNameStatus)
+			? ResolveFromNameKomaruBadge(from, fromNameStatusId(from))
+			: FromNameBadges();
+		const auto step = Ui::PeerBadge::StatusWidth();
+		const auto statusWidth = std::min(
+			badges.count(),
+			std::max(availableWidth / step, 0)) * step;
 		const auto via = item->Get<HistoryMessageVia>();
 		const auto viaShown = via && !displayForwardedFrom() && via->width;
 		const auto viaSkipWidth = viaShown
 			? (via->width + st::msgServiceFont->spacew)
 			: 0;
 		const auto nameAvailableWidth = std::max(
-			((statusWidth && availableWidth > statusWidth)
-				? (availableWidth - statusWidth)
-				: availableWidth) - viaSkipWidth,
+			availableWidth - statusWidth - viaSkipWidth,
 			0);
 		const auto nameWidth = std::min(
 			nameText->maxWidth(),
 			nameAvailableWidth);
-		if (statusWidth
-			&& availableWidth > statusWidth
-			&& (from->isPremium() || fromNameStatusId(from))) {
-			const auto x = availableLeft
-				+ nameWidth
-				- (_fromNameStatus->custom ? (2 * _fromNameStatus->skip) : 0);
-			const auto checkWidth = _fromNameStatus->custom
-				? (st::emojiSize - 2 * _fromNameStatus->skip)
-				: statusWidth;
-			if (point.x() >= x && point.x() < x + checkWidth) {
+		const auto offset = point.x() - availableLeft - nameWidth;
+		if (offset >= 0 && offset < statusWidth) {
+			if (offset % step >= st::dialogsPeerStatusSkip) {
 				ensureFromNameStatusLink(from);
-				outResult->link = _fromNameStatus->link;
-				return true;
+				outResult->link = (badges.hasPremium && offset < step)
+					? _fromNameStatus->premiumLink
+					: _fromNameStatus->link;
 			}
+			return true;
 		}
 		if (point.x() >= trect.left()
 			&& point.x() < availableLeft + availableWidth
 			&& point.x() < availableLeft + nameWidth) {
 			outResult->link = fromLink();
+			if (from && point.x() >= availableLeft
+				&& nameText->maxWidth() > nameWidth) {
+				outResult->customTooltip = true;
+				outResult->customTooltipText = from->name();
+			}
 			recordLinkRipplePoint(point, trect.topLeft());
 			_fromLinkRipplePointSet = 1;
 			return true;
 		}
 
 		const auto skipWidth = nameWidth
-			+ (_fromNameStatus
-				? (st::dialogsPremiumIcon.icon.width()
-					+ st::msgServiceFont->spacew)
-				: 0)
+			+ (statusWidth ? (statusWidth + st::msgServiceFont->spacew) : 0)
 			+ st::msgServiceFont->spacew;
 		availableLeft += skipWidth;
 		availableWidth -= skipWidth;
@@ -4588,7 +4743,10 @@ void Message::ensureFromNameStatusLink(not_null<PeerData*> peer) const {
 	if (_fromNameStatus->link) {
 		return;
 	}
-	_fromNameStatus->link = std::make_shared<LambdaClickHandler>([=](
+	_fromNameStatus->link = std::make_shared<LambdaClickHandler>([=] {
+		badgeClickHandler(peer)();
+	});
+	_fromNameStatus->premiumLink = std::make_shared<LambdaClickHandler>([=](
 			ClickContext context) {
 		const auto controller = ExtractController(context);
 		if (controller) {
@@ -5636,7 +5794,7 @@ bool Message::embedReactionsInBubble() const {
 void Message::validateFromNameText(PeerData *from) const {
 	const auto clearStatus = [&] {
 		const auto status = base::take(_fromNameStatus);
-		if (status && status->custom) {
+		if (status && status->hasEmoji()) {
 			const_cast<Message*>(this)->checkHeavyPart();
 		}
 	};
@@ -5653,14 +5811,12 @@ void Message::validateFromNameText(PeerData *from) const {
 			Ui::NameTextOptions());
 	}
 	if (from->isPremium()
+		|| ResolveFromNameKomaruBadge(from)
 		|| (from->isChannel()
 			&& from->emojiStatusId()
 			&& from != history()->peer)) {
 		if (!_fromNameStatus) {
 			_fromNameStatus = std::make_unique<FromNameStatus>();
-			const auto size = st::emojiSize;
-			const auto emoji = Ui::Text::AdjustCustomEmojiSize(size);
-			_fromNameStatus->skip = (size - emoji) / 2;
 		}
 	} else {
 		clearStatus();
@@ -6223,7 +6379,7 @@ void Message::drawRightAction(
 	p.setPen(Qt::NoPen);
 	p.setBrush(st->msgServiceBg());
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto rect = style::rtlrect(
 			left,
 			top,
@@ -6568,15 +6724,17 @@ void Message::fromNameUpdated(int width) const {
 	const auto nameLineWidth = width
 		- st::msgPadding.left()
 		- st::msgPadding.right();
+	const auto badges = (from && _fromNameStatus)
+		? ResolveFromNameKomaruBadge(from, fromNameStatusId(from)).count()
+		: 0;
 	const auto available = nameLineWidth
 		- FromNameVerificationSkip(FromNameVerificationId(from), nameLineWidth)
-		- (_fromNameStatus
-			? (st::dialogsPremiumIcon.icon.width()
-				+ st::msgServiceFont->spacew)
+		- (badges
+			? (badges * Ui::PeerBadge::StatusWidth() + st::msgServiceFont->spacew)
 			: 0);
 	auto viaWidth = 0;
 	if (via && !displayForwardedFrom()) {
-		via->resize(available - st::msgServiceFont->spacew);
+		via->resize(std::max(available - st::msgServiceFont->spacew, 0));
 		viaWidth = st::msgServiceFont->spacew + via->width;
 	}
 	if (guestChat) {
@@ -6592,10 +6750,9 @@ void Message::fromNameUpdated(int width) const {
 		const auto nameWidth = std::min(
 			nameText->maxWidth(),
 			std::max(available - viaWidth, 0));
-		guestChat->resize(available
-			- viaWidth
-			- nameWidth
-			- st::msgServiceFont->spacew);
+		guestChat->resize(std::max(
+			available - viaWidth - nameWidth - st::msgServiceFont->spacew,
+			0));
 	}
 }
 

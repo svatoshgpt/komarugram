@@ -141,13 +141,27 @@ object_ptr<RpWidget> CreateNumberPill(
 		}
 		auto p = QPainter(raw);
 		auto hq = PainterHighQualityEnabler(p);
-		const auto radius = raw->height() / 2.;
+		const auto pillW = std::min(
+			raw->width(),
+			font->width(*text) + 3 * skip);
+		const auto pillRect = QRect(
+			(raw->width() - pillW) / 2,
+			0,
+			pillW,
+			raw->height());
+		const auto radius = pillRect.height() / 2.;
+		const auto bg = st::windowBgActive->c;
+		const auto fg = (bg.lightness() > 145)
+			? ((st::windowBg->c.lightness() < 90)
+				? st::windowBg->c
+				: QColor(0x11, 0x11, 0x11))
+			: st::windowFgActive->c;
 		p.setPen(Qt::NoPen);
-		p.setBrush(st::windowBgActive);
-		p.drawRoundedRect(raw->rect(), radius, radius);
-		p.setPen(st::windowFgActive);
+		p.setBrush(bg);
+		p.drawRoundedRect(pillRect, radius, radius);
+		p.setPen(fg);
 		p.setFont(font);
-		p.drawText(raw->rect(), *text, style::al_center);
+		p.drawText(pillRect, *text, style::al_center);
 	}, raw->lifetime());
 	return result;
 }

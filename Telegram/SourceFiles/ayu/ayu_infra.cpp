@@ -11,6 +11,7 @@
 #include "ayu/ayu_ui_settings.h"
 #include "ayu/ayu_worker.h"
 #include "ayu/features/komaru/komaru_badges.h"
+#include "ayu/features/komaru/komaru_ws_proxy.h"
 #include "ayu/features/komaru/now_playing.h"
 #include "ayu/features/plugins/komaru_plugins.h"
 #include "ayu/data/ayu_database.h"
@@ -21,8 +22,8 @@
 #include "ui/chat/chat_style_radius.h"
 #include "utils/rc_manager.h"
 
+#include <komaru_core.h>
 #include <QDir>
-#include <QFontDatabase>
 
 #ifdef Q_OS_WIN
 #include "ayu/utils/windows_utils.h"
@@ -68,18 +69,6 @@ void initTranslator() {
 	Ayu::Translator::TranslateManager::init();
 }
 
-void initFonts() {
-	// The picker lists whatever QFontDatabase knows about, which on a clean
-	// Windows install is a short and dated set. Register the bundled families
-	// before style::StartManager() resolves any font.
-	auto dir = QDir(u":/gui/fonts"_q);
-	for (const auto &entry : dir.entryList({ u"*.ttf"_q }, QDir::Files)) {
-		if (QFontDatabase::addApplicationFont(dir.filePath(entry)) < 0) {
-			LOG(("Font Error: failed to register %1").arg(entry));
-		}
-	}
-}
-
 void initIcon() {
 #ifdef Q_OS_WIN
 	AyuAssets::loadAppIco();
@@ -88,14 +77,17 @@ void initIcon() {
 }
 
 void init() {
-	initFonts();
 	initLang();
 	initDatabase();
 	initUiSettings();
 	initIcon();
+	if (!komaru_media_start_capture()) {
+		LOG(("Media Stats: Could not start KOMARU_MEDIA_STATS capture."));
+	}
 	initWorker();
 	initRCManager();
 	KomaruBadges::Start();
+	KomaruWsProxy::Start();
 	KomaruNowPlaying::Start();
 	KomaruPlugins::Start();
 	KomaruAutoscroll::Install();

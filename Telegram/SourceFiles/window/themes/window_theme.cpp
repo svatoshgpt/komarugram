@@ -7,40 +7,40 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/themes/window_theme.h"
 
-#include "window/themes/window_theme_preview.h"
-#include "window/themes/window_themes_chat.h"
-#include "window/themes/window_themes_embedded.h"
-#include "window/themes/window_theme_editor.h"
-#include "window/window_controller.h"
-#include "platform/platform_specific.h"
-#include "mainwidget.h"
-#include "main/main_session.h"
 #include "apiwrap.h"
-#include "storage/localstorage.h"
-#include "storage/localimageloader.h"
-#include "storage/file_upload.h"
-#include "base/random.h"
-#include "base/parse_helper.h"
-#include "base/zlib_help.h"
-#include "base/unixtime.h"
 #include "base/crc32hash.h"
 #include "base/never_freed_pointer.h"
+#include "base/parse_helper.h"
 #include "base/qt_signal_producer.h"
-#include "data/data_session.h"
+#include "base/random.h"
+#include "base/unixtime.h"
+#include "base/zlib_help.h"
+#include "boxes/background_box.h"
+#include "core/application.h"
 #include "data/data_document_resolver.h"
+#include "data/data_session.h"
+#include "lang/lang_keys.h"
 #include "main/main_account.h" // Account::local.
 #include "main/main_domain.h" // Domain::activeSessionValue.
-#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "mainwidget.h"
+#include "platform/platform_specific.h"
+#include "storage/file_upload.h"
+#include "storage/localimageloader.h"
+#include "storage/localstorage.h"
+#include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/chat/chat_theme_readability.h"
 #include "ui/image/image.h"
 #include "ui/image/image_prepare.h"
 #include "ui/style/style_palette_colorizer.h"
 #include "ui/ui_utility.h"
-#include "ui/boxes/confirm_box.h"
-#include "boxes/background_box.h"
-#include "core/application.h"
 #include "webview/webview_common.h"
+#include "window/themes/window_theme_editor.h"
+#include "window/themes/window_theme_preview.h"
+#include "window/themes/window_themes_chat.h"
+#include "window/themes/window_themes_embedded.h"
+#include "window/window_controller.h"
 
 #include <QtCore/QBuffer>
 #include <QtCore/QJsonDocument>
@@ -1644,8 +1644,8 @@ bool ReadPaletteValues(const QByteArray &content, Fn<bool(QLatin1String name, QL
 		{ "button_color", st::windowBgActive },
 		{ "button_text_color", st::windowFgActive },
 		{ "header_bg_color", st::windowBg },
-		{ "accent_text_color", st::lightButtonFg },
-		{ "section_bg_color", st::lightButtonBg },
+		{ "accent_text_color", st::windowActiveTextFg },
+		{ "section_bg_color", st::windowBg },
 		{ "section_header_text_color", st::windowActiveTextFg },
 		{ "subtitle_text_color", st::windowSubTextFg },
 		{ "destructive_text_color", st::attentionButtonFg },

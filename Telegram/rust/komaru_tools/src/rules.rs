@@ -254,7 +254,11 @@ fn staged(dir: Option<&Path>, out: &mut Vec<String>) -> Result<u8, String> {
         if let Some(rest) = line.strip_prefix("+++ b/") {
             (path, number) = (rest.to_string(), 0);
         } else if line.starts_with("@@") {
-            number = hunk.captures(line).and_then(|c| c[1].parse().ok()).unwrap_or(1) - 1;
+            number = hunk
+                .captures(line)
+                .and_then(|c| c[1].parse::<usize>().ok())
+                .unwrap_or(1)
+                .saturating_sub(1);
         } else if line.starts_with('-') && !line.starts_with("---") {
             dropped.insert(comment_text(&line[1..]).to_string());
         } else if line.starts_with('+') && !line.starts_with("+++") {

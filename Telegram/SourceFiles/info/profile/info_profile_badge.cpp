@@ -7,20 +7,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_badge.h"
 
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_changes.h"
 #include "data/data_emoji_statuses.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "info/profile/info_profile_values.h"
 #include "info/profile/info_profile_emoji_status_panel.h"
+#include "info/profile/info_profile_values.h"
 #include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "ui/text/text_custom_emoji.h"
 #include "ui/widgets/buttons.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
-#include "ui/text/text_custom_emoji.h"
-#include "main/main_session.h"
+
+#include "styles/style_dialogs.h"
 #include "styles/style_info.h"
 
 // AyuGram includes
@@ -55,20 +57,21 @@ void PaintKomaruFaces(
 		const Badge::Content &content,
 		int left,
 		int height,
+		int faceSize,
+		int gap,
 		QColor themeColor) {
-	const auto &icon = st::infoExteraSupporterBadge;
 	const auto now = crl::now();
-	const auto top = (height - icon.height()) / 2;
+	const auto top = (height - faceSize) / 2;
 	const auto paint = [&](const KomaruBadges::Entry *entry) {
 		if (entry) {
 			KomaruBadges::Paint(
 				p,
-				QRect(left, top, icon.width(), icon.height()),
+				QRect(left, top, faceSize, faceSize),
 				*entry,
 				now,
 				themeColor);
 		}
-		left += icon.width();
+		left += faceSize + gap;
 	};
 	if (content.komaruDeveloper) {
 		paint(KomaruBadges::Developer(content.komaruPeer));
@@ -129,8 +132,6 @@ void Badge::setContent(Content content) {
 	_emojiStatus = nullptr;
 	_komaruTimer = nullptr;
 	_komaruStatuses.clear();
-	_komaruStatusWidth = 0;
-	_komaruStatusesWidth = 0;
 	_view.destroy();
 	if (_content.badge == BadgeType::None) {
 		_updated.fire({});
@@ -160,14 +161,12 @@ void Badge::setContent(Content content) {
 	}());
 	_view->show();
 	const auto faces = _content;
-	const auto facesOnlyWidth = KomaruFacesCount(_content)
-		* st::infoExteraSupporterBadge.width();
-	if (!_content.komaruStatuses.empty()) {
-		_komaruStatusWidth = Data::FrameSizeFromTag(sizeTag())
-			/ style::DevicePixelRatio();
-		_komaruStatusesWidth = _komaruStatusWidth
-			* int(_content.komaruStatuses.size());
-	}
+	const auto faceSize = Data::FrameSizeFromTag(sizeTag())
+		/ style::DevicePixelRatio();
+	const auto faceGap = st::dialogsPeerStatusSkip;
+	const auto facesCount = KomaruFacesCount(_content);
+	const auto step = faceSize + faceGap;
+	const auto facesOnlyWidth = facesCount * step;
 	for (const auto id : _content.komaruStatuses) {
 		auto emoji = _session->data().customEmojiManager().create(
 			Data::EmojiStatusCustomId(EmojiStatusId{ .documentId = id }),
@@ -180,23 +179,24 @@ void Badge::setContent(Content content) {
 		}
 		_komaruStatuses.push_back(std::move(emoji));
 	}
-	const auto facesWidth = facesOnlyWidth + _komaruStatusesWidth;
+	const auto count = facesCount + int(_komaruStatuses.size());
+	const auto facesWidth = count ? count * step - faceGap : 0;
 	const auto paintPrefix = [=](
 			QPainter &p,
 			int left,
 			int height,
 			QColor themeColor) {
-		PaintKomaruFaces(p, faces, left, height, themeColor);
+		PaintKomaruFaces(p, faces, left, height, faceSize, faceGap, themeColor);
 		auto x = left + facesOnlyWidth;
 		for (const auto &emoji : _komaruStatuses) {
 			emoji->paint(p, {
 				.textColor = themeColor,
 				.now = crl::now(),
-				.position = QPoint(x, (height - _komaruStatusWidth) / 2),
+				.position = QPoint(x, (height - faceSize) / 2),
 				.paused = ((_animationPaused && _animationPaused())
 					|| On(PowerSaving::kEmojiStatus)),
 			});
-			x += _komaruStatusWidth;
+			x += step;
 		}
 	};
 	if (facesOnlyWidth > 0) {
@@ -243,13 +243,13 @@ void Badge::setContent(Content content) {
 		}
 		// Only the custom badge from the supporter list carries faces here.
 		const auto prefix = (_content.badge == BadgeType::ExteraCustom)
-			? facesWidth
+			? facesWidth + ((facesWidth && emoji) ? faceGap : 0)
 			: 0;
 		const auto width = prefix + emoji + (icon ? icon->width() : 0);
 		const auto height = std::max({
 			emoji,
 			icon ? icon->height() : 0,
-			prefix ? _komaruStatusWidth : 0,
+			prefix ? faceSize : 0,
 		});
 		_view->resize(width, height);
 		_view->paintRequest(
@@ -262,7 +262,7 @@ void Badge::setContent(Content content) {
 				auto args = Ui::Text::CustomEmoji::Context{
 					.textColor = style.premiumFg->c,
 					.now = crl::now(),
-					.position = QPoint(prefix, 0),
+					.position = QPoint(prefix, (check->height() - emoji) / 2),
 					.paused = ((_animationPaused && _animationPaused())
 						|| On(PowerSaving::kEmojiStatus)),
 				};
@@ -274,29 +274,30 @@ void Badge::setContent(Content content) {
 			}
 			if (icon) {
 				auto p = Painter(check);
+				const auto iconTop = (check->height() - icon->height()) / 2;
 				if (_overrideSt && !iconForeground) {
 					icon->paint(
 						p,
 						prefix + emoji,
-						0,
+						iconTop,
 						check->width(),
 						_overrideSt->premiumFg->c);
 				} else {
-					icon->paint(p, prefix + emoji, 0, check->width());
+					icon->paint(p, prefix + emoji, iconTop, check->width());
 				}
 				if (iconForeground) {
 					if (_overrideSt) {
 						iconForeground->paint(
 							p,
 							prefix + emoji,
-							0,
+							iconTop,
 							check->width(),
 							_overrideSt->premiumFg->c);
 					} else {
 						iconForeground->paint(
 							p,
 							prefix + emoji,
-							0,
+							iconTop,
 							check->width());
 					}
 				}
@@ -336,17 +337,18 @@ void Badge::setContent(Content content) {
 		const auto icon = (_content.badge == BadgeType::Extera
 							   ? &st::infoExteraOfficialBadge
 							   : &st::infoExteraSupporterBadge);
-		const auto skip = st::infoVerifiedCheckPosition.x();
+		const auto skip = facesWidth ? faceGap : st::lineWidth;
+		const auto iconGap = facesWidth ? faceGap : 0;
 		_view->resize(
-			skip + facesWidth + icon->width(),
-			std::max(icon->height(), _komaruStatusWidth));
+			skip + facesWidth + iconGap + icon->width(),
+			std::max(icon->height(), facesWidth ? faceSize : 0));
 		_view->paintRequest(
 		) | rpl::on_next([=, check = _view.data()]{
 			Painter p(check);
 			paintPrefix(p, skip, check->height(), _overrideSt
 				? _overrideSt->premiumFg->c
 				: st::profileVerifiedCheckBg->c);
-			const auto left = skip + facesWidth;
+			const auto left = skip + facesWidth + iconGap;
 			const auto top = (check->height() - icon->height()) / 2;
 			if (_overrideSt) {
 				icon->paint(p, left, top, check->width(), _overrideSt->premiumFg->c);
@@ -356,12 +358,8 @@ void Badge::setContent(Content content) {
 		}, _view->lifetime());
 	} break;
 	case BadgeType::Komaru: {
-		const auto skip = st::infoVerifiedCheckPosition.x();
-		_view->resize(
-			skip + facesWidth,
-			std::max(
-				st::infoExteraSupporterBadge.height(),
-				_komaruStatusWidth));
+		const auto skip = faceGap;
+		_view->resize(skip + facesWidth, faceSize);
 		_view->paintRequest(
 		) | rpl::on_next([=, check = _view.data()]{
 			auto p = QPainter(check);
@@ -404,6 +402,21 @@ rpl::producer<> Badge::updated() const {
 	return _updated.events();
 }
 
+int Badge::leftSkip() const {
+	if (_content.badge == BadgeType::ExteraCustom) {
+		return st::dialogsPeerStatusSkip;
+	}
+	return (_emojiStatus
+		|| _content.badge == BadgeType::Premium
+		|| _content.badge == BadgeType::Verified)
+		? st().position.x()
+		: 0;
+}
+
+int Badge::occupiedWidth() const {
+	return _view ? leftSkip() + _view->width() : 0;
+}
+
 void Badge::move(int left, int top, int bottom) {
 	if (!_view) {
 		return;
@@ -412,9 +425,7 @@ void Badge::move(int left, int top, int bottom) {
 	const auto star = !_emojiStatus
 		&& (_content.badge == BadgeType::Premium
 			|| _content.badge == BadgeType::Verified);
-	const auto fake = !_emojiStatus && !star;
-	const auto skip = fake ? 0 : style.position.x();
-	const auto badgeLeft = left + skip;
+	const auto badgeLeft = left + leftSkip();
 	const auto badgeTop = top
 		+ (star
 			? style.position.y()
@@ -425,30 +436,35 @@ void Badge::move(int left, int top, int bottom) {
 Badge::Content Badge::clickedContent() const {
 	auto result = _content;
 	const auto faces = KomaruFacesCount(result);
-	const auto status = _komaruStatusesWidth;
-	if (!_view || (!faces && !status)) {
+	const auto count = faces + int(_komaruStatuses.size());
+	if (!_view || !count) {
 		return result;
 	}
-	const auto faceWidth = st::infoExteraSupporterBadge.width();
+	const auto size = Data::FrameSizeFromTag(sizeTag())
+		/ style::DevicePixelRatio();
+	const auto step = size + st::dialogsPeerStatusSkip;
 	const auto skip = (result.badge == BadgeType::ExteraCustom)
 		? 0
-		: st::infoVerifiedCheckPosition.x();
+		: st::dialogsPeerStatusSkip;
 	const auto x = _view->mapFromGlobal(QCursor::pos()).x();
 	if (x < skip) {
 		// The gap before the first face or status, next to the premium
 		// emoji, belongs to nothing.
 		return {};
 	}
-	if (faces && x < skip + faces * faceWidth) {
+	const auto index = (x - skip) / step;
+	if (index < count && (x - skip) % step >= size) {
+		return {};
+	}
+	if (index < faces) {
 		// The developer face comes first when there is one.
-		const auto developer = result.komaruDeveloper
-			&& (x < skip + faceWidth);
+		const auto developer = result.komaruDeveloper && (index == 0);
 		result.badge = BadgeType::Komaru;
 		result.emojiStatusId = EmojiStatusId();
 		result.komaruDeveloper = developer;
 		result.komaruSupporter = !developer;
 		result.komaruStatuses.clear();
-	} else if (x < skip + faces * faceWidth + status) {
+	} else if (index < count) {
 		result.badge = BadgeType::Komaru;
 		result.emojiStatusId = EmojiStatusId();
 		result.komaruDeveloper = false;

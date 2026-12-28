@@ -7,13 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_main_menu.h"
 
+#include "ayu/features/plugins/komaru_plugins.h"
+
 #include "ayu/ui/settings/settings_plugins.h"
 
+#include "api/api_news_feed.h"
 #include "apiwrap.h"
 #include "base/event_filter.h"
 #include "base/qt_signal_producer.h"
 #include "boxes/about_box.h"
-#include "core/update_channel.h"
 #include "boxes/contacts_box.h"
 #include "boxes/premium_preview_box.h"
 #include "calls/group/calls_group_common.h"
@@ -21,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/calls_instance.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "core/update_channel.h"
 #include "data/data_changes.h"
 #include "data/data_document_media.h"
 #include "data/data_folder.h"
@@ -28,12 +31,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_stories.h"
 #include "data/data_user.h"
-#include "info/info_memento.h"
 #include "info/profile/info_profile_badge.h"
-#include "settings/settings_common.h"
 #include "info/profile/info_profile_emoji_status_panel.h"
 #include "info/profile/info_profile_icon.h"
 #include "info/stories/info_stories_widget.h"
+#include "info/info_memento.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_app_config.h"
@@ -44,6 +46,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_advanced.h"
 #include "settings/sections/settings_calls.h"
 #include "settings/sections/settings_information.h"
+#include "settings/settings_common.h"
 #include "storage/localstorage.h"
 #include "storage/storage_account.h"
 #include "support/support_templates.h"
@@ -55,24 +58,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/userpic_button.h"
 #include "ui/effects/snowflakes.h"
 #include "ui/effects/toggle_arrow.h"
-#include "ui/new_badges.h"
-#include "ui/painter.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
-#include "ui/ui_utility.h"
-#include "ui/unread_badge_paint.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/shadow.h"
 #include "ui/wrap/slide_wrap.h"
+#include "ui/new_badges.h"
+#include "ui/painter.h"
+#include "ui/ui_utility.h"
+#include "ui/unread_badge_paint.h"
+#include "ui/vertical_list.h"
 #include "wallet/wallet_panel.h"
 #include "window/themes/window_theme.h"
 #include "window/window_controller.h"
 #include "window/window_main_menu_helpers.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_chat.h" // popupMenuExpandedSeparator
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
@@ -496,8 +500,8 @@ void MainMenu::moveBadge() {
 		return;
 	}
 	const auto nameGap = badgeWidth ? st::semiboldFont->spacew : 0;
-	const auto exteraGap = exteraBadgeWidth
-		? st::infoVerifiedCheckPosition.x()
+	const auto exteraGap = (badgeWidth && exteraBadgeWidth)
+		? (st::lineWidth * 2)
 		: 0;
 	const auto reserved = nameGap
 		+ badgeWidth
@@ -508,8 +512,11 @@ void MainMenu::moveBadge() {
 		- _toggleAccounts->rightSkip()
 		- reserved;
 	const auto nameLeft = st::mainMenuCoverNameLeft;
-	const auto nameEnd = nameLeft
-		+ std::min(_name.maxWidth(), available);
+	const auto drawnNameWidth = (_name.maxWidth() > available && available > 0)
+		? st::semiboldFont->width(
+			st::semiboldFont->elided(_name.toString(), available))
+		: std::min(_name.maxWidth(), available);
+	const auto nameEnd = nameLeft + drawnNameWidth;
 	if (_badge->widget()) {
 		_badge->move(
 			nameEnd + nameGap,
@@ -518,7 +525,7 @@ void MainMenu::moveBadge() {
 	}
 	if (_exteraBadge->widget()) {
 		_exteraBadge->move(
-			nameEnd + nameGap + badgeWidth,
+			nameEnd + nameGap + badgeWidth + exteraGap,
 			st::mainMenuCoverNameTop,
 			st::mainMenuCoverNameTop + st::semiboldFont->height);
 	}
@@ -968,6 +975,30 @@ void MainMenu::setupMenu() {
 			}
 			separatorPending = false;
 		}
+		for (const auto &plugin : KomaruPlugins::Plugins()) {
+			if (!plugin.enabled || !plugin.loaded) {
+				continue;
+			}
+			for (const auto &item : plugin.menu) {
+				if (item.type != u"drawer_menu"_q
+					&& item.type != u"main_menu"_q) {
+					continue;
+				}
+				const auto pluginId = plugin.id;
+				const auto itemId = item.id;
+				addAction(
+					rpl::single(item.text),
+					{ &st::menuIconCustomize }
+				)->setClickedCallback([=] {
+					controller->window().hideSettingsAndLayer();
+					KomaruPlugins::ClickMenuItem(
+						&controller->session(),
+						pluginId,
+						itemId,
+						nullptr);
+				});
+			}
+		}
 	} else {
 		addAction(
 			tr::lng_profile_add_contact(),
@@ -1120,8 +1151,8 @@ void MainMenu::drawName(Painter &p) {
 		? _exteraBadge->widget()->width()
 		: 0;
 	const auto nameGap = badgeWidth ? st::semiboldFont->spacew : 0;
-	const auto exteraGap = exteraBadgeWidth
-		? st::infoVerifiedCheckPosition.x()
+	const auto exteraGap = (badgeWidth && exteraBadgeWidth)
+		? (st::lineWidth * 2)
 		: 0;
 	const auto reserved = nameGap
 		+ badgeWidth

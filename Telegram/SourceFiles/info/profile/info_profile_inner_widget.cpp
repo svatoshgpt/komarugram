@@ -7,10 +7,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_inner_widget.h"
 
-#include "info/info_controller.h"
-#include "info/info_memento.h"
-#include "info/info_wrap_widget.h"
-#include "info/profile/info_profile_widget.h"
+#include "api/api_peer_photo.h"
+#include "apiwrap.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_file_origin.h"
+#include "data/data_forum_topic.h"
+#include "data/data_peer.h"
+#include "data/data_photo.h"
+#include "data/data_saved_sublist.h"
+#include "data/data_user.h"
 #include "info/profile/tabs/adapters/info_profile_tab_chats.h"
 #include "info/profile/tabs/adapters/info_profile_tab_media.h"
 #include "info/profile/tabs/adapters/info_profile_tab_members.h"
@@ -19,12 +25,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/tabs/adapters/info_profile_tab_saved.h"
 #include "info/profile/tabs/adapters/info_profile_tab_stories.h"
 #include "info/profile/tabs/info_profile_tabs_host.h"
+#include "info/profile/info_profile_actions.h"
+#include "info/profile/info_profile_bot_media_previews.h"
 #include "info/profile/info_profile_icon.h"
 #include "info/profile/info_profile_members.h"
 #include "info/profile/info_profile_shared_media_classic.h"
 #include "info/profile/info_profile_top_bar.h"
-#include "info/profile/info_profile_actions.h"
 #include "info/profile/info_profile_values.h"
+#include "info/profile/info_profile_widget.h"
 #include "info/saved/info_saved_music_widget.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -39,11 +47,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "history/history_item.h"
 #include "data/data_media_types.h"
-#include "info_profile_actions.h"
-#include "main/main_session.h"
+#include "api/api_peer_colors.h"
 #include "apiwrap.h"
+#include "data/data_emoji_statuses.h"
 #include "api/api_peer_photo.h"
+#include "info/info_controller.h"
+#include "info/info_memento.h"
+#include "info/info_wrap_widget.h"
+#include "info_profile_actions.h"
 #include "lang/lang_keys.h"
+#include "main/main_session.h"
 #include "ui/text/custom_emoji_helper.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
@@ -51,12 +64,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/shadow.h"
 #include "ui/wrap/fade_wrap.h"
-#include "ui/wrap/vertical_layout.h"
 #include "ui/wrap/slide_wrap.h"
+#include "ui/wrap/vertical_layout.h"
 #include "ui/new_badges.h"
 #include "ui/painter.h"
-#include "ui/vertical_list.h"
 #include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
+
 #include "styles/style_info.h"
 
 // AyuGram includes
@@ -65,9 +79,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/features/komaru/now_playing.h"
 #include "ayu/ui/components/saved_music.h"
 #include "info/profile/info_profile_music_button.h"
+#include "media/audio/media_audio.h"
+#include "media/player/media_player_instance.h"
 #include "styles/style_ayu_styles.h"
 #include "styles/style_layers.h"
 #include "ui/basic_click_handlers.h"
+#include "ui/chat/chat_style.h"
 
 
 namespace Info {
@@ -113,6 +130,12 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 		not_null<UserData*> user) {
 	const auto savedMusic = &user->owner().savedMusic();
 	const auto peerId = user->id;
+	if (savedMusic->list(peerId).empty() && !savedMusic->fullyLoaded(peerId)) {
+		savedMusic->loadMore(peerId);
+	}
+	if (user->isSelf()) {
+		user->updateFull();
+	}
 	return rpl::single(
 		peerId
 	) | rpl::then(
@@ -121,15 +144,25 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 		const auto &list = savedMusic->list(peerId);
 		const auto media = list.empty() ? nullptr : list.front()->media();
 		const auto document = media ? media->document() : nullptr;
-		const auto song = document ? document->song() : nullptr;
-		if (!song || song->title.trimmed().isEmpty()) {
+		if (!document) {
 			return std::nullopt;
 		}
-		const auto title = song->title.trimmed();
-		const auto artist = song->performer.trimmed();
+		const auto song = document->song();
+		auto title = song ? song->title.trimmed() : QString();
+		auto artist = song ? song->performer.trimmed() : QString();
+		if (title.isEmpty()) {
+			title = document->filename().trimmed();
+			if (const auto dot = title.lastIndexOf('.'); dot > 0) {
+				title = title.left(dot);
+			}
+		}
+		if (title.isEmpty()) {
+			return std::nullopt;
+		}
 		return KomaruNowPlaying::Track{
 			.title = title,
 			.artist = artist,
+			.platform = u"TELEGRAM"_q,
 			.url = SearchUrl(artist, title),
 		};
 	});
@@ -151,6 +184,8 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 			return KomaruNowPlaying::Track{
 				.title = extera.title,
 				.artist = extera.artist,
+				.album = extera.album,
+				.platform = extera.platform,
 				.url = extera.url,
 				.cover = extera.cover,
 			};
@@ -161,20 +196,20 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 	});
 }
 
-// What we play now, else the music pinned to our profile.
+// Local desktop Now Playing, else exteraGram API, else bio, else pinned profile music.
 [[nodiscard]] rpl::producer<NowPlayingTrack> SelfTrackValue(
 		not_null<UserData*> user) {
 	return rpl::combine(
 		KomaruNowPlaying::Value(),
-		ProfileMusicTrackValue(user)
+		OtherTrackValue(user)
 	) | rpl::map([](
 			const NowPlayingTrack &playing,
-			const NowPlayingTrack &music) {
-		return playing ? playing : music;
+			const NowPlayingTrack &fallback) {
+		return playing ? playing : fallback;
 	});
 }
 
-// The official art for the track, whatever cover the file has.
+// Official cover art from exteraGram/service URL, falling back to iTunes Search.
 [[nodiscard]] rpl::producer<QImage> OfficialCoverValue(
 		rpl::producer<NowPlayingTrack> tracks) {
 	return std::move(
@@ -184,21 +219,21 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 			? KomaruExteraNowPlaying::CoverValue(
 				track->title,
 				track->artist,
-				(track->cover.contains(u"mzstatic.com"_q)
-					? track->cover
-					: QString()))
+				track->cover)
 			: rpl::single(QImage());
 	}) | rpl::flatten_latest();
 }
 
-[[nodiscard]] Section NowPlayingSection(
-		not_null<Ui::RpWidget*> parent,
+void AddNowPlayingSection(
+		not_null<Ui::VerticalLayout*> parent,
+		not_null<Controller*> controller,
+		not_null<UserData*> user,
 		rpl::producer<NowPlayingTrack> tracks,
 		rpl::producer<QImage> covers) {
-	// The stack only places separators by `shown`; a block hides itself.
-	auto wrap = object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
-		parent,
-		object_ptr<Ui::VerticalLayout>(parent));
+	const auto wrap = parent->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			parent,
+			object_ptr<Ui::VerticalLayout>(parent)));
 	const auto result = wrap->entity();
 	const auto track = wrap->lifetime().make_state<
 		rpl::variable<NowPlayingTrack>>(std::move(tracks));
@@ -211,26 +246,169 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 			},
 			std::nullopt,
 			[=] {
+				const auto current = track->current();
+				const auto isExternalApi = current
+					&& !current->platform.isEmpty()
+					&& (current->platform.toUpper() != u"TELEGRAM"_q)
+					&& !url->isEmpty();
+				if (isExternalApi) {
+					UrlClickHandler::Open(*url);
+					return;
+				}
+				const auto &list = user->owner().savedMusic().list(user->id);
+				if (!list.empty()
+					|| (current && current->platform == u"TELEGRAM"_q)) {
+					controller->showSection(Info::Saved::MakeMusic(user));
+					return;
+				}
 				if (!url->isEmpty()) {
 					UrlClickHandler::Open(*url);
 				}
 			}),
 		QMargins(
 			st::boxRowPadding.left(),
-			st::infoProfileSkip,
+			st::infoProfileSkip / 2,
 			st::boxRowPadding.right(),
-			st::infoProfileSkip));
+			st::infoProfileSkip / 2));
 	button->setCornerRadius(st::roundRadiusLarge);
 	button->setPadding(st::ayuNowPlayingPadding);
 	button->setThemeColors(true);
+	button->setNowPlayingCard(true);
 	button->setPlayIconShown(true);
+	button->setPlayClickedCallback([=] {
+		const auto current = track->current();
+		const auto &list = user->owner().savedMusic().list(user->id);
+		HistoryItem *matched = nullptr;
+		if (current && !list.empty()) {
+			const auto wantedTitle = current->title.trimmed().toLower();
+			for (const auto &item : list) {
+				const auto media = item->media();
+				const auto doc = media ? media->document() : nullptr;
+				const auto song = doc ? doc->song() : nullptr;
+				if (song && song->title.trimmed().toLower() == wantedTitle) {
+					matched = item;
+					break;
+				}
+			}
+			if (!matched && current->platform == u"TELEGRAM"_q) {
+				matched = list.front();
+			}
+		}
+		if (matched) {
+			if (const auto media = matched->media()) {
+				if (const auto doc = media->document()) {
+					::Media::Player::instance()->play({
+						doc,
+						matched->fullId(),
+					});
+					return;
+				}
+			}
+		}
+		if (!url->isEmpty()) {
+			UrlClickHandler::Open(*url);
+		}
+	});
+	const auto sectionBg = result->lifetime().make_state<std::optional<QColor>>();
+	result->paintRequest() | rpl::on_next([=](QRect clip) {
+		const auto bg = (*sectionBg && (*sectionBg)->isValid())
+			? **sectionBg
+			: st::boxDividerBg->c;
+		QPainter(result).fillRect(clip, bg);
+	}, result->lifetime());
+	const auto applyProfileColors = [=] {
+		if (const auto nft = user->emojiStatusId().collectible;
+			nft && nft->edgeColor.isValid()) {
+			*sectionBg = nft->edgeColor;
+			const auto center = nft->centerColor.isValid()
+				? nft->centerColor
+				: nft->edgeColor;
+			const auto accent = nft->textColor.isValid()
+				? nft->textColor
+				: center;
+			button->setProfileColors(nft->edgeColor, center, accent);
+			result->update();
+			return;
+		}
+		if (const auto profile = user->session().api().peerColors().colorProfileFor(user);
+			profile && !profile->bg.empty()) {
+			const auto edge = profile->bg.front();
+			const auto center = (profile->bg.size() > 1)
+				? profile->bg[1]
+				: edge;
+			*sectionBg = edge;
+			const auto accent = !profile->palette.empty()
+				? profile->palette.front()
+				: center;
+			button->setProfileColors(edge, center, accent);
+			result->update();
+			return;
+		}
+		*sectionBg = std::nullopt;
+		button->setProfileColors(std::nullopt, std::nullopt, std::nullopt);
+		result->update();
+	};
+	applyProfileColors();
+	rpl::merge(
+		style::PaletteChanged(),
+		user->session().changes().peerUpdates(
+			user,
+			Data::PeerUpdate::Flag::Color
+				| Data::PeerUpdate::Flag::EmojiStatus
+				| Data::PeerUpdate::Flag::FullInfo
+		) | rpl::to_empty
+	) | rpl::on_next([=] {
+		applyProfileColors();
+	}, button->lifetime());
+	auto savedMusicChanged = rpl::single(
+		rpl::empty
+	) | rpl::then(
+		user->owner().savedMusic().changed(
+		) | rpl::filter([=](PeerId id) {
+			return id == user->id;
+		}) | rpl::to_empty
+	);
 	rpl::combine(
 		track->value(),
-		std::move(covers)
-	) | rpl::filter([](const NowPlayingTrack &track, const QImage &) {
+		std::move(covers),
+		std::move(savedMusicChanged)
+	) | rpl::filter([](
+			const NowPlayingTrack &track,
+			const QImage &,
+			rpl::empty_value) {
 		return track.has_value();
-	}) | rpl::on_next([=](const NowPlayingTrack &track, QImage cover) {
+	}) | rpl::on_next([=](
+			const NowPlayingTrack &track,
+			QImage cover,
+			rpl::empty_value) {
 		*url = track->url;
+		std::shared_ptr<Data::DocumentMedia> mediaView;
+		FullMsgId msgId;
+		if (track->platform == u"TELEGRAM"_q) {
+			const auto &list = user->owner().savedMusic().list(user->id);
+			if (list.empty()) {
+				user->owner().savedMusic().loadMore(user->id);
+			} else {
+				const auto wantedTitle = track->title.trimmed().toLower();
+				HistoryItem *matched = nullptr;
+				for (const auto &item : list) {
+					const auto media = item->media();
+					const auto doc = media ? media->document() : nullptr;
+					const auto song = doc ? doc->song() : nullptr;
+					if (song && song->title.trimmed().toLower() == wantedTitle) {
+						matched = item;
+						break;
+					}
+				}
+				const auto item = matched ? not_null(matched) : list.front();
+				if (const auto media = item->media()) {
+					if (const auto doc = media->document()) {
+						mediaView = doc->createMediaView();
+						msgId = item->fullId();
+					}
+				}
+			}
+		}
 		button->setExternalCover(std::move(cover));
 		button->updateData({
 			.name = Ui::Text::FormatSongName(
@@ -239,19 +417,16 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 				track->artist),
 			.title = track->title,
 			.performer = track->artist,
+			.msgId = msgId,
+			.mediaView = std::move(mediaView),
 		});
+		button->setMeta(track->album, track->platform);
 	}, button->lifetime());
-	const auto shown = [=] {
-		return track->value() | rpl::map([](const NowPlayingTrack &track) {
+	wrap->setDuration(st::infoSlideDuration)->toggleOn(
+		track->value() | rpl::map([](const NowPlayingTrack &track) {
 			return track.has_value();
-		});
-	};
-	wrap->setDuration(st::infoSlideDuration)->toggleOn(shown());
+		}));
 	wrap->finishAnimating();
-	return {
-		.widget = std::move(wrap),
-		.shown = shown(),
-	};
 }
 
 [[nodiscard]] rpl::producer<bool> MembersInTabValue(not_null<PeerData*> peer) {
@@ -264,6 +439,8 @@ using NowPlayingTrack = std::optional<KomaruNowPlaying::Track>;
 		return (count > kMembersInlineMax);
 	}) | rpl::take(1);
 }
+
+} // namespace
 
 void AddUnofficialSecurityRiskWarning(
 		not_null<Ui::VerticalLayout*> layout,
@@ -280,7 +457,8 @@ void AddUnofficialSecurityRiskWarning(
 		while (content->count()) {
 			delete content->widgetAt(0);
 		}
-		if (user->unofficialSecurityRisk()) {
+		const auto risk = user->unofficialSecurityRisk();
+		if (risk) {
 			auto helper = Ui::Text::CustomEmojiHelper();
 			auto icon = helper.paletteDependent(Ui::AttentionMarkEmoji());
 			auto label = object_ptr<Ui::FlatLabel>(
@@ -302,15 +480,26 @@ void AddUnofficialSecurityRiskWarning(
 				RectParts()));
 		}
 		content->resizeToWidth(content->width());
+		wrap->toggle(risk, anim::type::instant);
 	}, content->lifetime());
-	using namespace rpl::mappers;
-	wrap->toggleOn(
-		content->heightValue() | rpl::map(_1 > 0),
-		anim::type::instant);
 }
 
-} // namespace
-
+void AddNowPlayingBlock(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Controller*> controller,
+		not_null<UserData*> user) {
+	auto tracks = (user->isSelf()
+		? SelfTrackValue(user)
+		: OtherTrackValue(user)
+	) | rpl::start_spawning(container->lifetime());
+	auto covers = OfficialCoverValue(rpl::duplicate(tracks));
+	AddNowPlayingSection(
+		container,
+		controller,
+		user,
+		std::move(tracks),
+		std::move(covers));
+}
 InnerWidget::InnerWidget(
 	QWidget *parent,
 	not_null<Controller*> controller,
@@ -362,33 +551,29 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 		}
 	}
 
-	auto stack = SectionStack(result.data());
-	if (_topic && _topic->creating()) {
-		stack.finalize();
-		return result;
-	}
-
+	const auto skip = st::infoProfileSkip;
 	const auto user = _peer->asUser();
-	if (!_savedMessages
+	const auto hasNowPlayingSlot = !_savedMessages
 		&& user
 		&& !user->isBot()
 		&& !_topic
-		&& !_sublist) {
-		auto tracks = (user->isSelf()
-			? SelfTrackValue(user)
-			: OtherTrackValue(user)
-		) | rpl::start_spawning(result->lifetime());
-		auto covers = OfficialCoverValue(rpl::duplicate(tracks));
-		stack.add(NowPlayingSection(
-			result.data(),
-			std::move(tracks),
-			std::move(covers)));
-		stack.addPlainSeparator();
+		&& !_sublist;
+	if (hasNowPlayingSlot) {
+		AddNowPlayingBlock(result.data(), _controller, user);
+	}
+	Ui::AddSkip(result.data(), skip);
+	auto blocks = Ui::VerticalBlocks(result.data(), {
+		.skip = skip,
+		.duration = st::infoSlideDuration,
+	});
+	if (_topic && _topic->creating()) {
+		Ui::AddSkip(result.data(), skip);
+		return result;
 	}
 
 	if (!_savedMessages) {
-		BuildProfileDetailsSections(
-			stack,
+		AddDetailsBlocks(
+			blocks,
 			_controller,
 			_peer,
 			_topic,
@@ -397,6 +582,7 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 	}
 
 	const auto thirdColumn = (_controller->wrap() == Wrap::Side);
+	const auto bot = (_topic || _sublist) ? nullptr : _peer->asBot();
 	const auto tabs = UseProfileMediaTabs() && !thirdColumn;
 	auto sharedTracker = Ui::MultiSlideTracker();
 	if (!tabs) {
@@ -410,21 +596,17 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 			sharedTracker);
 		const auto raw = sharedMediaWidget.data();
 		_sharedMediaWrap = raw;
-		stack.addPlainSeparator();
-		stack.add(Section{
-			.widget = std::move(sharedMediaWidget),
-			.shown = raw->toggledValue(),
-		});
+		blocks.addSeparator();
+		blocks.add(std::move(sharedMediaWidget));
 	}
 
-	const auto addTabsHost = [&] {
+	const auto appendSharedTabs = [&](auto &tabs) {
 		using namespace rpl::mappers;
 		const auto tabsPeer = _sublist ? _sublist->sublistPeer() : _peer;
 		const auto topicRootId = _topic ? _topic->rootId() : MsgId();
 		const auto monoforumPeerId = _sublist
 			? _sublist->sublistPeer()->id
 			: PeerId();
-		auto tabs = std::vector<MediaTabDescriptor>();
 		const auto countValue = [&](Storage::SharedMediaType type) {
 			return SharedMediaCountValue(
 				_peer,
@@ -467,9 +649,9 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 		}
 		if (!_topic && !_savedMessages) {
 			tabs.push_back(MakeStoriesTabDescriptor(tabsPeer));
-			if (!_sublist) {
-				tabs.push_back(MakeGiftsTabDescriptor(_peer));
-			}
+		}
+		if (!_topic && !_savedMessages && !_sublist) {
+			tabs.push_back(MakeGiftsTabDescriptor(_peer));
 		}
 		if ((_peer->isChat() || _peer->isMegagroup())
 			&& !_peer->isMonoforum()
@@ -499,6 +681,15 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 				tabs.push_back(MakeSimilarPeersTabDescriptor(_peer));
 			}
 		}
+	};
+	const auto addTabsHost = [&] {
+		auto descriptors = std::vector<MediaTabDescriptor>();
+		if (bot) {
+			descriptors.push_back(MakeBotMediaPreviewsTab(bot));
+		}
+		if (tabs) {
+			appendSharedTabs(descriptors);
+		}
 		auto tabsHost = object_ptr<TabsHost>(
 			result.data(),
 			TabsHost::Descriptor{
@@ -512,7 +703,7 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 						_onlineCount.fire_copy(count);
 					},
 				},
-				.tabs = std::move(tabs),
+				.tabs = std::move(descriptors),
 			});
 		const auto raw = tabsHost.data();
 		_tabsHost = raw;
@@ -524,11 +715,8 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 				(request.ymax < 0) ? -1 : (request.ymax + shift),
 			});
 		}, raw->lifetime());
-		stack.addPlainSeparator();
-		stack.add(Section{
-			.widget = std::move(tabsHost),
-			.shown = raw->heightValue() | rpl::map(_1 > 0),
-		});
+		blocks.addSeparator();
+		blocks.add(std::move(tabsHost));
 	};
 	if (_topic || _sublist || _savedMessages) {
 		if (tabs) {
@@ -539,28 +727,16 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 				_tabsDocked = true;
 			}
 		}
-		stack.finalize();
+		Ui::AddSkip(result.data(), skip);
 		return result;
 	}
-	if (auto manage = SetupChannelMembersAndManage(
-			_controller,
-			result.data(),
-			_peer)) {
-		const auto raw = static_cast<Ui::SlideWrap<Ui::RpWidget>*>(
-			manage.data());
-		stack.addPlainSeparator();
-		stack.add(Section{
-			.widget = std::move(manage),
-			.shown = raw->toggledValue(),
-		});
-	}
-	if (auto actions = SetupActions(_controller, result.data(), _peer)) {
-		stack.addPlainSeparator();
-		stack.add(Section{
-			.widget = std::move(actions),
-			.shown = rpl::single(true),
-		});
-	}
+	blocks.addSeparator();
+	blocks.add(SetupChannelMembersAndManage(
+		_controller,
+		result.data(),
+		_peer));
+	blocks.addSeparator();
+	AddActionsBlocks(blocks, _controller, _peer);
 	if ((_peer->isChat() || _peer->isMegagroup())
 		&& !_peer->isMonoforum()) {
 		auto shown = [&]() -> rpl::producer<bool> {
@@ -571,17 +747,17 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 				return !inTab;
 			});
 		}();
-		stack.addPlainSeparator();
-		stack.add(makeMembersSection(result.data(), std::move(shown)));
+		blocks.addSeparator();
+		blocks.add(makeMembersPart(result.data(), std::move(shown)));
 	}
-	if (tabs) {
+	if (tabs || bot) {
 		addTabsHost();
 	}
-	stack.finalize();
+	Ui::AddSkip(result.data(), skip);
 	return result;
 }
 
-Section InnerWidget::makeMembersSection(
+Ui::VerticalBlocks::Part InnerWidget::makeMembersPart(
 		not_null<QWidget*> parent,
 		rpl::producer<bool> shown) {
 	auto wrap = object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
@@ -618,7 +794,7 @@ Section InnerWidget::makeMembersSection(
 			*toggled = (count > 0);
 		}, _members->lifetime());
 	}, raw->lifetime());
-	return Section{
+	return {
 		.widget = std::move(wrap),
 		.shown = raw->toggledValue(),
 	};

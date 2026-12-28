@@ -10,8 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer.h"
 #include "base/unique_qptr.h"
 #include "ui/effects/animations.h"
-#include "ui/rp_widget.h"
 #include "ui/text/text.h"
+#include "ui/rp_widget.h"
 
 class Painter;
 
@@ -37,6 +37,7 @@ public:
 	void setTextColorOverride(std::optional<QColor> color);
 	void setContextCopyText(const QString &copyText);
 	void setSelectable(bool selectable);
+	void setElideOnOverflow(bool enabled);
 
 	QAccessible::Role accessibilityRole() override;
 	QString accessibilityName() override;
@@ -104,6 +105,7 @@ private:
 	float64 _offset = 0.;
 	int _availableTextWidth = 0;
 	bool _overflown = false;
+	bool _elideOnOverflow = false;
 
 	TextSelection _selection;
 	TextSelection _savedSelection;

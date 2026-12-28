@@ -41,9 +41,9 @@ constexpr auto kFetchTimeout = 15 * 1000;
 const auto kDefaultFace = QColor(0xFF, 0xAD, 0x32);
 
 // The face takes this share of the badge; the particles circle around it.
-constexpr auto kFaceShare = 0.74;
+constexpr auto kFaceShare = 0.84;
 // The developer art carries its own margin around the rosette.
-constexpr auto kDeveloperShare = 0.92;
+constexpr auto kDeveloperShare = 0.94;
 constexpr auto kRosettePeriod = 12000.;
 constexpr auto kParticles = 4;
 constexpr auto kOrbitPeriod = 6000.;
@@ -597,6 +597,8 @@ enum class Art : uchar {
 	mask.fill(Qt::transparent);
 	{
 		auto p = QPainter(&mask);
+		p.setRenderHints(
+			QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
 		QSvgRenderer(content).render(&p, QRectF(0, 0, size, size));
 	}
 	return cache.emplace(key, std::move(mask)).first->second;
@@ -779,7 +781,7 @@ void Paint(
 		return;
 	}
 	const auto center = QRectF(rect).center();
-	const auto ratio = style::DevicePixelRatio();
+	const auto ratio = std::max<qreal>(p.device()->devicePixelRatioF(), 2.);
 	const auto time = Animated() ? double(now) : 0.;
 	const auto developer = (entry.kind == Kind::Developer);
 	const auto resolve = [&](QColor color, bool theme) {
@@ -800,14 +802,13 @@ void Paint(
 			size);
 	};
 
-	auto hq = PainterHighQualityEnabler(p);
+	p.save();
+	p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
 	if (developer) {
 		// The developer face sits on a slowly turning rosette.
 		const auto size = int(std::round(side * kDeveloperShare));
-		const auto &rosette = Tinted(
-			Art::DeveloperRosette,
-			size * ratio,
-			face);
+		const auto pixels = int(std::ceil(size * ratio));
+		const auto &rosette = Tinted(Art::DeveloperRosette, pixels, face);
 		p.save();
 		p.translate(center);
 		p.rotate(360. * std::fmod(time / kRosettePeriod, 1.));
@@ -816,23 +817,23 @@ void Paint(
 		p.restore();
 		p.drawImage(
 			square(size),
-			Tinted(Art::DeveloperFace, size * ratio, face));
+			Tinted(Art::DeveloperFace, pixels, face));
 	} else {
 		const auto size = int(std::round(side * kFaceShare));
 		p.drawImage(
 			square(size),
-			Tinted(Art::SupporterFace, size * ratio, face));
+			Tinted(Art::SupporterFace, int(std::ceil(size * ratio)), face));
 	}
 
 	p.setPen(Qt::NoPen);
-	const auto orbit = side * 0.47;
+	const auto orbit = side * 0.42;
 	const auto turn = time / kOrbitPeriod;
 	const auto opacity = p.opacity();
 	for (auto i = 0; i != kParticles; ++i) {
 		const auto angle = 2. * M_PI * (turn + (i + 0.5) / kParticles);
 		const auto twinkle = 0.5 + 0.5 * std::sin(
 			2. * M_PI * (time / kTwinklePeriod + i * 0.27));
-		const auto radius = side * 0.13 * (0.55 + 0.45 * twinkle);
+		const auto radius = side * 0.10 * (0.55 + 0.45 * twinkle);
 		const auto position = center + QPointF(
 			std::cos(angle) * orbit,
 			std::sin(angle) * orbit);
@@ -840,7 +841,7 @@ void Paint(
 		p.setBrush(particles);
 		p.drawPath(Sparkle(position, radius));
 	}
-	p.setOpacity(opacity);
+	p.restore();
 }
 
 } // namespace KomaruBadges

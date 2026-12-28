@@ -8,6 +8,7 @@
 
 #include "lang_auto.h"
 #include "ayu/ayu_settings.h"
+#include "ayu/komaru_strings.h"
 #include "ayu/ui/boxes/donate_qr_box.h"
 #include "ayu/ui/settings/ayu_builder.h"
 #include "ayu/ui/settings/settings_ayu_utils.h"
@@ -24,6 +25,7 @@
 #include "ui/rect.h"
 #include "ui/vertical_list.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/boxes/single_choice_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
 #include "ui/wrap/vertical_layout.h"
@@ -151,27 +153,6 @@ void BuildDonations(SectionBuilder &builder) {
 	});
 }
 
-void BuildCrashReporting(SectionBuilder &builder, AyuSectionBuilder &ayu) {
-#ifdef TDESKTOP_DISABLE_AUTOUPDATE
-	return;
-#endif
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::ayu_CategoryOther());
-
-#ifndef TDESKTOP_DISABLE_AUTOUPDATE
-	ayu.addSettingToggle({
-		.id = u"ayu/crashReporting"_q,
-		.altIds = { u"ayu/crashlytics"_q },
-		.title = tr::ayu_CrashReporting(),
-		.getter = &AyuSettings::crashReporting,
-		.setter = &AyuSettings::setCrashReporting,
-		.icon = { &st::menuIconReport },
-	});
-	builder.addSkip();
-	builder.addDividerText(tr::ayu_CrashReportingDescription());
-#endif
-}
-
 void BuildOtherThings(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 
@@ -204,18 +185,97 @@ void BuildOtherThings(SectionBuilder &builder) {
 	builder.addSkip();
 }
 
+void BuildKomaruOther(SectionBuilder &builder) {
+	auto ayu = AyuSectionBuilder(builder);
+	const auto controller = builder.controller();
+
+	ayu.addSettingToggle({
+		.id = u"ayu/inlineCalculator"_q,
+		.title = Komaru::TextValue("inline_calculator"),
+		.getter = &AyuSettings::inlineCalculator,
+		.setter = &AyuSettings::setInlineCalculator,
+	});
+
+	struct CurrencyOption {
+		QString code;
+		QString label;
+	};
+	const auto options = std::vector<CurrencyOption>{
+		{ QString(), Komaru::Text("inline_calculator_currency_auto") },
+		{ u"RUB"_q, u"RUB (₽)"_q },
+		{ u"USD"_q, u"USD ($)"_q },
+		{ u"EUR"_q, u"EUR (€)"_q },
+		{ u"UAH"_q, u"UAH (₴)"_q },
+		{ u"KZT"_q, u"KZT (₸)"_q },
+		{ u"BYN"_q, u"BYN"_q },
+		{ u"GBP"_q, u"GBP (£)"_q },
+		{ u"TRY"_q, u"TRY (₺)"_q },
+		{ u"USDT"_q, u"USDT"_q },
+	};
+	auto optionLabels = std::vector<QString>();
+	optionLabels.reserve(options.size());
+	for (const auto &opt : options) {
+		optionLabels.push_back(opt.label);
+	}
+	const auto indexForCode = [=](const QString &code) {
+		const auto upper = code.trimmed().toUpper();
+		for (int i = 0; i < int(options.size()); ++i) {
+			if (options[i].code == upper) {
+				return i;
+			}
+		}
+		return 0;
+	};
+	auto currentLabel = AyuSettings::getInstance().inlineCalculatorCurrencyValue()
+		| rpl::map([=](const QString &code) {
+			return options[indexForCode(code)].label;
+		});
+	builder.addButton({
+		.id = u"ayu/inlineCalculatorCurrency"_q,
+		.title = Komaru::TextValue("inline_calculator_currency"),
+		.st = &st::settingsButtonNoIcon,
+		.label = std::move(currentLabel),
+		.onClick = [=] {
+			const auto current = indexForCode(
+				AyuSettings::getInstance().inlineCalculatorCurrency());
+			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+				SingleChoiceBox(box, {
+					.title = Komaru::TextValue("inline_calculator_currency"),
+					.options = optionLabels,
+					.initialSelection = current,
+					.callback = [=](int index) {
+						if (index >= 0 && index < int(options.size())) {
+							AyuSettings::getInstance().setInlineCalculatorCurrency(
+								options[index].code);
+						}
+					},
+				});
+			}));
+		},
+	});
+
+	ayu.addSettingToggle({
+		.id = u"ayu/gpuGifDecode"_q,
+		.title = Komaru::TextValue("gpu_gif_decode"),
+		.getter = &AyuSettings::gpuGifDecode,
+		.setter = &AyuSettings::setGpuGifDecode,
+	});
+
+	ayu.addSectionDivider();
+}
+
 const auto kMeta = BuildHelper({
 	.id = AyuOther::Id(),
 	.parentId = AyuMain::Id(),
 	.title = &tr::ayu_CategoryOther,
 	.icon = &st::menuIconFave,
 }, [](SectionBuilder &builder) {
-	auto ayu = AyuSectionBuilder(builder);
-
+	builder.addSkip();
+	BuildKomaruOther(builder);
+	BuildOtherThings(builder);
+	builder.addDivider();
 	builder.addSkip();
 	BuildDonations(builder);
-	BuildCrashReporting(builder, ayu);
-	BuildOtherThings(builder);
 });
 
 } // namespace

@@ -201,6 +201,10 @@ historyScroll: ScrollArea(defaultScrollArea) {
 	bottomsh: -1px;
 }
 
+historyScrollHidden: ScrollArea(historyScroll) {
+	barHidden: true;
+}
+
 historyResizeWidth: 6px;
 
 historyPaddingBottom: 8px;
@@ -632,6 +636,9 @@ whoReadMenu: PopupMenu(popupMenuExpandedSeparator) {
 }
 reactionPreviewInMenuSize: 120px;
 reactionPreviewInMenuSkip: 8px;
+reactionPreviewPackLabel: FlatLabel(defaultFlatLabel) {
+	minWidth: 1px;
+}
 whoReadNameWithDateTop: 3px;
 whoReadDateTop: 20px;
 whoReadDateSkip: 15px;

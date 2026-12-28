@@ -9,38 +9,52 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_editing.h"
 #include "api/api_send_progress.h"
+#include "apiwrap.h"
 #include "boxes/abstract_box.h"
 #include "boxes/premium_limits_box.h"
-#include "lang/lang_keys.h"
-#include "storage/localimageloader.h"
-#include "storage/file_download.h"
-#include "storage/storage_folder_archive.h"
+#include "core/application.h"
+#include "core/file_location.h"
+#include "core/mime_type.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "media/media_video_encode.h"
+#include "storage/file_download.h"
+#include "storage/localimageloader.h"
+#include "storage/storage_account.h"
+#include "storage/storage_folder_archive.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/image/image_location_factory.h"
 #include "ui/toast/toast.h"
-#include "history/history_item.h"
-#include "history/history.h"
-#include "core/file_location.h"
-#include "core/application.h"
-#include "core/mime_type.h"
-#include "media/media_video_encode.h"
-#include "main/main_session.h"
-#include "storage/storage_account.h"
-#include "apiwrap.h"
 
 #include <QtCore/QFileInfo>
 
+#include "ayu/ayu_settings.h"
 #include "ayu/features/komaru/send_metadata.h"
 
 namespace Storage {
 namespace {
 
-// max 1mb uploaded at the same time in each session
-constexpr auto kMaxUploadPerSession = 1024 * 1024;
+[[nodiscard]] int MaxUploadPerSession() {
+	return AyuSettings::getInstance().speedBoost()
+		? (2 * 1024 * 1024)
+		: (1024 * 1024);
+}
+
+[[nodiscard]] crl::time UploadRequestInterval() {
+	return AyuSettings::getInstance().speedBoost()
+		? crl::time(60)
+		: crl::time(200);
+}
+
+[[nodiscard]] int MaxUploadSessionsCount() {
+	return AyuSettings::getInstance().speedBoost() ? 16 : 8;
+}
 
 constexpr auto kDocumentMaxPartsCountDefault = 4000;
 
@@ -59,16 +73,12 @@ constexpr auto kDocumentUploadPartSize3 = 256 * 1024;
 // 512kb for large document ( <= 1500mb )
 constexpr auto kDocumentUploadPartSize4 = 512 * 1024;
 
-// One part each 200ms, if not uploaded faster.
-constexpr auto kUploadRequestInterval = crl::time(200);
-
 // How much time without upload causes additional session kill.
 constexpr auto kKillSessionTimeout = 15 * crl::time(1000);
 
 // How much wait after session kill before killing another one.
 constexpr auto kWaitForNormalizeTimeout = 8 * crl::time(1000);
 
-constexpr auto kMaxSessionsCount = 8;
 constexpr auto kFastRequestThreshold = 1 * crl::time(1000);
 constexpr auto kSlowRequestThreshold = 8 * crl::time(1000);
 
@@ -355,7 +365,9 @@ void Uploader::upload(
 		if (!preparing && !file->content.isEmpty()) {
 			document->setDataAndCache(file->content);
 		}
-		if (!preparing && !file->filepath.isEmpty()) {
+		if (!preparing
+			&& !file->filepath.isEmpty()
+			&& !file->temporaryPath) {
 			document->setLocation(Core::FileLocation(file->filepath));
 		} else if (!preparing
 			&& !file->content.isEmpty()
@@ -429,7 +441,6 @@ void Uploader::runTranscode(FullMsgId itemId) {
 	Assert(i != end(_queue));
 	auto &entry = *i;
 	const auto file = entry.file;
-	const auto source = file->videoSource;
 	const auto job = file->animationJob;
 	const auto archiveWork = (file->archive != nullptr);
 	const auto archiveLimit = session().premium()
@@ -476,7 +487,7 @@ void Uploader::runTranscode(FullMsgId itemId) {
 				result = Media::Encode::Run(std::move(fallback), nullptr);
 			}
 			bytes = std::move(result.bytes);
-		} else if (source) {
+		} else if (const auto &source = file->videoSource) {
 			path = Media::Encode::TranscodeVideo(*source, progress).path;
 		} else if (entries) {
 			const auto written = WriteArchive(
@@ -551,15 +562,32 @@ void Uploader::finishTranscode(
 	auto &entry = *i;
 	const auto file = entry.file;
 	const auto document = session().data().document(file->id);
-	auto size = int64();
+	const auto size = !path.isEmpty()
+		? int64(QFileInfo(path).size())
+		: int64(bytes.size());
+	if (file->videoSource && !path.isEmpty()) {
+		const auto limit = session().premium()
+			? kFileSizePremiumLimit
+			: kFileSizeLimit;
+		if (size > limit) {
+			QFile::remove(path);
+			Ui::show(
+				Box(
+					FileSizeLimitBox,
+					&session(),
+					uint64(size),
+					nullptr),
+				Ui::LayerOption::KeepOther);
+			failed(itemId);
+			return;
+		}
+	}
 	if (!path.isEmpty()) {
-		size = QFileInfo(path).size();
 		file->content = QByteArray();
 		file->filepath = path;
 		file->transcodedTempPath = path;
 		document->setLocation(Core::FileLocation(path));
 	} else if (!bytes.isEmpty()) {
-		size = int64(bytes.size());
 		file->content = bytes;
 		file->filepath = QString();
 		document->setDataAndCache(bytes);
@@ -651,7 +679,7 @@ void Uploader::stopSessions() {
 		_stopSessionsTimer.callOnce(kKillSessionTimeout);
 	} else {
 		for (auto i = 0; i != int(_sentPerDcIndex.size()); ++i) {
-			_api->instance().stopSession(MTP::uploadDcId(i));
+			_api->instance().killSessionsByShift(MTP::kBaseUploadDcShift + i);
 		}
 		_sentPerDcIndex.clear();
 		_dcIndicesWithFastRequests.clear();
@@ -696,7 +724,7 @@ QByteArray Uploader::readDocPart(not_null<Entry*> entry) {
 
 bool Uploader::canAddDcIndex() const {
 	const auto count = int(_sentPerDcIndex.size());
-	return (count < kMaxSessionsCount)
+	return (count < MaxUploadSessionsCount())
 		&& (count == int(_dcIndicesWithFastRequests.size()));
 }
 
@@ -809,7 +837,7 @@ auto Uploader::sendDocPart(not_null<Entry*> entry, uchar dcIndex)
 	const auto itemId = entry->itemId;
 	const auto alreadySent = _sentPerDcIndex[dcIndex];
 	const auto willProbablyBeSent = entry->docPartSize;
-	if (alreadySent + willProbablyBeSent > kMaxUploadPerSession) {
+	if (alreadySent + willProbablyBeSent > MaxUploadPerSession()) {
 		return SendResult::DcIndexFull;
 	}
 
@@ -855,7 +883,7 @@ auto Uploader::sendSlicedPart(not_null<Entry*> entry, uchar dcIndex)
 	const auto itemId = entry->itemId;
 	const auto alreadySent = _sentPerDcIndex[dcIndex];
 	const auto willBeSent = entry->parts->at(entry->partsSent).size();
-	if (alreadySent + willBeSent >= kMaxUploadPerSession) {
+	if (alreadySent + willBeSent >= MaxUploadPerSession()) {
 		return SendResult::DcIndexFull;
 	}
 
@@ -916,7 +944,7 @@ void Uploader::maybeSend() {
 	if (usedDcIndices.empty()) {
 		_nextTimer.cancel();
 	} else {
-		_nextTimer.callOnce(kUploadRequestInterval);
+		_nextTimer.callOnce(UploadRequestInterval());
 	}
 }
 
@@ -1100,7 +1128,7 @@ void Uploader::removeDcIndex() {
 	Assert(_sentPerDcIndex.back() == 0);
 	_sentPerDcIndex.pop_back();
 	_dcIndicesWithFastRequests.remove(dcIndex);
-	_api->instance().stopSession(MTP::uploadDcId(dcIndex));
+	_api->instance().killSessionsByShift(MTP::kBaseUploadDcShift + dcIndex);
 	DEBUG_LOG(("Uploader: Removed dc index %1.").arg(dcIndex));
 }
 

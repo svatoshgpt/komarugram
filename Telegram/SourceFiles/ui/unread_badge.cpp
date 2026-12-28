@@ -7,18 +7,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/unread_badge.h"
 
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_emoji_statuses.h"
 #include "data/data_peer.h"
-#include "data/data_user.h"
 #include "data/data_session.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "main/main_session.h"
+#include "data/data_user.h"
 #include "lang/lang_keys.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
-#include "ui/power_saving.h"
+#include "main/main_session.h"
 #include "ui/text/text_custom_emoji.h"
+#include "ui/painter.h"
+#include "ui/power_saving.h"
+#include "ui/rect.h"
 #include "ui/unread_badge_paint.h"
+
 #include "styles/style_dialogs.h"
 
 // AyuGram includes
@@ -34,10 +35,17 @@ namespace {
 
 constexpr auto kPlayStatusLimit = 12;
 
-// Our statuses stand in a row, so each gets the same gap before it.
-[[nodiscard]] int CustomStatusWidth() {
-	return style::ConvertScale(2)
-		+ Ui::Text::AdjustCustomEmojiSize(st::emojiSize);
+[[nodiscard]] QRect CustomStatusRect(const PeerBadge::Descriptor &descriptor) {
+	const auto name = descriptor.rectForName;
+	const auto size = PeerBadge::StatusSize();
+	const auto left = name.x() + std::max(0,
+		std::min(descriptor.nameWidth, name.width() - PeerBadge::StatusWidth()));
+	return style::rtlrect(
+		left + st::dialogsPeerStatusSkip,
+		name.y() + (name.height() - size) / 2,
+		size,
+		size,
+		descriptor.outerWidth);
 }
 constexpr auto kBotVerifiedScale = 0.88;
 constexpr auto kKomaruPlayDuration = crl::time(4000);
@@ -126,6 +134,20 @@ bool ScaledBotVerifiedEmoji::readyInDefaultState() {
 	return !_frame.isNull() || _wrapped->ready();
 }
 
+[[nodiscard]] std::optional<TextBadgeType> ChooseTextBadge(
+		const PeerBadge::Descriptor &descriptor) {
+	const auto peer = descriptor.peer;
+	if (descriptor.scam) {
+		if (const auto type = WarningBadgeType(peer, descriptor.spam)) {
+			return type;
+		}
+	}
+	if (descriptor.direct && peer->isMonoforum()) {
+		return TextBadgeType::Direct;
+	}
+	return std::nullopt;
+}
+
 } // namespace
 
 std::unique_ptr<Text::CustomEmoji> CreateBotVerifiedEmoji(
@@ -145,7 +167,6 @@ struct PeerBadge::EmojiStatus {
 	std::unique_ptr<Ui::Text::CustomEmoji> emoji;
 	QPoint lastPosition;
 	QColor lastColor;
-	int skip = 0;
 	bool painted = false;
 };
 
@@ -201,11 +222,25 @@ void UnreadBadge::paintEvent(QPaintEvent *e) {
 		unreadSt);
 }
 
+std::optional<TextBadgeType> WarningBadgeType(
+		not_null<PeerData*> peer,
+		bool spam) {
+	if (spam) {
+		return TextBadgeType::Spam;
+	} else if (peer->isScam()) {
+		return TextBadgeType::Scam;
+	} else if (peer->isFake()) {
+		return TextBadgeType::Fake;
+	}
+	return std::nullopt;
+}
+
 QString TextBadgeText(TextBadgeType type) {
 	switch (type) {
 	case TextBadgeType::Fake: return tr::lng_fake_badge(tr::now);
 	case TextBadgeType::Scam: return tr::lng_scam_badge(tr::now);
 	case TextBadgeType::Direct: return tr::lng_direct_badge(tr::now);
+	case TextBadgeType::Spam: return tr::lng_spam_badge(tr::now);
 	}
 	Unexpected("Type in TextBadgeText.");
 }
@@ -229,7 +264,7 @@ void DrawTextBadge(
 		const style::color &color,
 		const QString &phrase,
 		int phraseWidth) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	auto pen = color->p;
 	pen.setWidth(st::lineWidth);
 	p.setPen(pen);
@@ -275,6 +310,15 @@ PeerBadge::PeerBadge() = default;
 
 PeerBadge::~PeerBadge() = default;
 
+int PeerBadge::StatusSize() {
+	return Data::FrameSizeFromTag(Data::CustomEmojiSizeTag::Normal)
+		/ style::DevicePixelRatio();
+}
+
+int PeerBadge::StatusWidth() {
+	return st::dialogsPeerStatusSkip + StatusSize();
+}
+
 int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 	Expects(descriptor.customEmojiRepaint != nullptr);
 
@@ -282,12 +326,12 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 	const auto hidePremiumStatuses = settings.hidePremiumStatuses();
 
 	const auto peer = descriptor.peer;
-	if ((descriptor.scam && (peer->isScam() || peer->isFake()))
-		|| (descriptor.direct && peer->isMonoforum())) {
-		if (_emojiStatus) {
-			_emojiStatus->painted = false;
-		}
-		return drawTextBadge(p, descriptor);
+	if (_emojiStatus) {
+		_emojiStatus->painted = false;
+	}
+	if (const auto type = ChooseTextBadge(descriptor)) {
+		_komaruStatuses.clear();
+		return drawTextBadge(p, descriptor, *type);
 	}
 	const auto verifyCheck = descriptor.verified && peer->isVerified();
 	const auto premiumMark = descriptor.premium
@@ -342,24 +386,40 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 	const auto komaruSupporter = hideExteraBadges
 		? nullptr
 		: KomaruBadges::Supporter(getBareID(peer));
-	const auto komaruStatuses = hideExteraBadges
+	auto komaruStatuses = hideExteraBadges
 		? std::vector<uint64>()
 		: KomaruBadges::Statuses(getBareID(peer));
-	const auto customEmojiWidth = CustomStatusWidth();
+	const auto customEmojiWidth = StatusWidth();
 	const auto exteraCustomWidth = paintExteraCustom ? customEmojiWidth : 0;
-	const auto komaruSize = descriptor.exteraSupporter->width();
-	const auto komaruStatusWidth = customEmojiWidth
-		* int(komaruStatuses.size());
-	const auto komaruWidth = (komaruDeveloper ? komaruSize : 0)
-		+ (komaruSupporter ? komaruSize : 0)
-		+ komaruStatusWidth;
-	const auto paintKomaru = (komaruWidth > 0);
-	const auto paintTail = paintExtera || paintExteraCustom || paintKomaru;
-	const auto tailWidth = exteraWidth + exteraCustomWidth + komaruWidth;
+	const auto komaruSize = customEmojiWidth;
+	const auto facesWidth = (komaruDeveloper ? komaruSize : 0)
+		+ (komaruSupporter ? komaruSize : 0);
 	const auto verifyWidth = paintVerify ? descriptor.verified->width() : 0;
 	const auto verifyAfterEmojiWidth = (paintVerify && !paintExtera)
 		? verifyWidth
 		: 0;
+	const auto premiumWidth = paintEmoji
+		? customEmojiWidth
+		: paintStar
+		? descriptor.premium->width()
+		: 0;
+	const auto reserved = facesWidth
+		+ exteraWidth
+		+ exteraCustomWidth
+		+ verifyAfterEmojiWidth
+		+ premiumWidth;
+	const auto available = descriptor.rectForName.width() - reserved;
+	const auto fit = std::max(available / customEmojiWidth, 0);
+	if (int(komaruStatuses.size()) > fit) {
+		komaruStatuses.resize(fit);
+	}
+	_komaruStatuses.resize(komaruStatuses.size());
+	const auto komaruStatusWidth = customEmojiWidth
+		* int(komaruStatuses.size());
+	const auto komaruWidth = facesWidth + komaruStatusWidth;
+	const auto paintKomaru = (komaruWidth > 0);
+	const auto paintTail = paintExtera || paintExteraCustom || paintKomaru;
+	const auto tailWidth = exteraWidth + exteraCustomWidth + komaruWidth;
 
 	auto result = 0;
 	if (paintEmoji) {
@@ -381,10 +441,6 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 			rectForName.setWidth(rectForName.width() + tailWidth);
 		}
 		descriptor.nameWidth += result;
-	}
-
-	if (!paintExteraCustom && _emojiStatus) {
-		_emojiStatus->painted = false;
 	}
 
 	if (paintTail) {
@@ -418,7 +474,6 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 				return drawKomaru(p, descriptor, *komaruSupporter);
 			});
 		}
-		_komaruStatuses.resize(komaruStatuses.size());
 		for (auto i = 0; i != int(komaruStatuses.size()); ++i) {
 			const auto later = int(komaruStatuses.size()) - i - 1;
 			drawKeeping(later * customEmojiWidth + afterKomaru, [&] {
@@ -455,15 +510,10 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 	return 0;
 }
 
-int PeerBadge::drawTextBadge(Painter &p, const Descriptor &descriptor) {
-	const auto type = [&] {
-		if (descriptor.peer->isScam()) {
-			return TextBadgeType::Scam;
-		} else if (descriptor.peer->isFake()) {
-			return TextBadgeType::Fake;
-		}
-		return TextBadgeType::Direct;
-	}();
+int PeerBadge::drawTextBadge(
+		Painter &p,
+		const Descriptor &descriptor,
+		TextBadgeType type) {
 	const auto phrase = TextBadgeText(type);
 	const auto phraseWidth = st::dialogsScamFont->width(phrase);
 	const auto width = st::dialogsScamPadding.left()
@@ -510,16 +560,8 @@ int PeerBadge::drawPremiumEmojiStatus(
 		const Descriptor &descriptor) {
 	const auto peer = descriptor.peer;
 	const auto id = peer->emojiStatusId();
-	const auto rectForName = descriptor.rectForName;
-	const auto iconw = descriptor.premium->width() + st::infoVerifiedCheckPosition.x();
-	const auto iconx = rectForName.x()
-		+ std::min(descriptor.nameWidth, rectForName.width() - iconw);
-	const auto icony = rectForName.y();
 	if (!_emojiStatus) {
 		_emojiStatus = std::make_unique<EmojiStatus>();
-		const auto size = st::emojiSize;
-		const auto emoji = Ui::Text::AdjustCustomEmojiSize(size);
-		_emojiStatus->skip = (size - emoji) / 2;
 	}
 	if (_emojiStatus->id != id) {
 		using namespace Ui::Text;
@@ -532,11 +574,9 @@ int PeerBadge::drawPremiumEmojiStatus(
 			kPlayStatusLimit);
 	}
 	if (!_emojiStatus->emoji) {
-		return 0;
+		return StatusWidth();
 	}
-	_emojiStatus->lastPosition = QPoint(
-		iconx - 2 * _emojiStatus->skip,
-		icony + _emojiStatus->skip);
+	_emojiStatus->lastPosition = CustomStatusRect(descriptor).topLeft();
 	_emojiStatus->lastColor = (*descriptor.premiumFg)->c;
 	_emojiStatus->painted = true;
 	_emojiStatus->emoji->paint(p, {
@@ -545,7 +585,7 @@ int PeerBadge::drawPremiumEmojiStatus(
 		.position = _emojiStatus->lastPosition,
 		.paused = descriptor.paused || On(PowerSaving::kEmojiStatus),
 	});
-	return descriptor.premium->width() - 4 * _emojiStatus->skip;
+	return StatusWidth();
 }
 
 int PeerBadge::drawExteraCustom(
@@ -564,18 +604,8 @@ int PeerBadge::drawCustomStatus(
 		EmojiStatusId id,
 		std::unique_ptr<EmojiStatus> &slot) {
 	const auto peer = descriptor.peer;
-	const auto rectForName = descriptor.rectForName;
-	const auto iconw = CustomStatusWidth();
-	const auto emojiSize = Ui::Text::AdjustCustomEmojiSize(st::emojiSize);
-	const auto iconx = rectForName.x()
-		+ qMin(descriptor.nameWidth, rectForName.width() - iconw)
-		+ (iconw - emojiSize);
-	const auto icony = rectForName.y();
 	if (!slot) {
 		slot = std::make_unique<EmojiStatus>();
-		const auto size = st::emojiSize;
-		const auto emoji = Ui::Text::AdjustCustomEmojiSize(size);
-		slot->skip = (size - emoji) / 2;
 	}
 	if (slot->id != id) {
 		using namespace Ui::Text;
@@ -587,13 +617,16 @@ int PeerBadge::drawCustomStatus(
 				descriptor.customEmojiRepaint),
 			kPlayStatusLimit);
 	}
+	if (!slot->emoji) {
+		return StatusWidth();
+	}
 	slot->emoji->paint(p, {
 		.textColor = (*descriptor.premiumFg)->c,
 		.now = descriptor.now,
-		.position = QPoint(iconx, icony + slot->skip),
+		.position = CustomStatusRect(descriptor).topLeft(),
 		.paused = descriptor.paused || On(PowerSaving::kEmojiStatus),
 	});
-	return iconw;
+	return StatusWidth();
 }
 
 int PeerBadge::drawPremiumStar(Painter &p, const Descriptor &descriptor) {
@@ -611,10 +644,12 @@ int PeerBadge::drawExteraOfficial(Painter &p, const Descriptor &descriptor) {
 	const auto iconw = descriptor.exteraOfficial->width();
 	const auto rectForName = descriptor.rectForName;
 	const auto nameWidth = descriptor.nameWidth;
+	const auto top = rectForName.y()
+		+ (rectForName.height() - descriptor.exteraOfficial->height()) / 2;
 	descriptor.exteraOfficial->paint(
 		p,
 		rectForName.x() + qMin(nameWidth, rectForName.width() - iconw),
-		rectForName.y(),
+		top,
 		descriptor.outerWidth);
 	return iconw;
 }
@@ -623,10 +658,12 @@ int PeerBadge::drawExteraSupporter(Painter &p, const Descriptor &descriptor) {
 	const auto iconw = descriptor.exteraSupporter->width();
 	const auto rectForName = descriptor.rectForName;
 	const auto nameWidth = descriptor.nameWidth;
+	const auto top = rectForName.y()
+		+ (rectForName.height() - descriptor.exteraSupporter->height()) / 2;
 	descriptor.exteraSupporter->paint(
 		p,
 		rectForName.x() + qMin(nameWidth, rectForName.width() - iconw),
-		rectForName.y(),
+		top,
 		descriptor.outerWidth);
 	return iconw;
 }
@@ -635,11 +672,7 @@ int PeerBadge::drawKomaru(
 		Painter &p,
 		const Descriptor &descriptor,
 		const KomaruBadges::Entry &entry) {
-	const auto icon = descriptor.exteraSupporter;
-	const auto iconw = icon->width();
-	const auto rectForName = descriptor.rectForName;
-	const auto left = rectForName.x()
-		+ std::min(descriptor.nameWidth, rectForName.width() - iconw);
+	const auto rect = CustomStatusRect(descriptor);
 	const auto now = descriptor.now ? descriptor.now : crl::now();
 	const auto animated = !descriptor.paused && KomaruBadges::Animated();
 	if (animated && !_komaruAnimation) {
@@ -653,9 +686,9 @@ int PeerBadge::drawKomaru(
 	const auto playing = animated && (now < playedTill);
 	KomaruBadges::Paint(
 		p,
-		QRect(left, rectForName.y(), iconw, icon->height()),
+		rect,
 		entry,
-		std::min(now, playedTill),
+		animated ? std::min(now, playedTill) : 0,
 		(*descriptor.premiumFg)->c);
 	if (playing) {
 		_komaruAnimation->repaint = descriptor.customEmojiRepaint;
@@ -663,7 +696,7 @@ int PeerBadge::drawKomaru(
 			_komaruAnimation->timer.callOnce(KomaruBadges::kFrameDelay);
 		}
 	}
-	return iconw;
+	return StatusWidth();
 }
 
 QRect PeerBadge::emojiStatusRect() const {
@@ -672,7 +705,7 @@ QRect PeerBadge::emojiStatusRect() const {
 	}
 	return QRect(
 		_emojiStatus->lastPosition,
-		Size(st::emojiSize - 2 * _emojiStatus->skip));
+		Size(StatusSize()));
 }
 
 void PeerBadge::paintEmojiStatusFrame(
@@ -704,6 +737,8 @@ void PeerBadge::paintEmojiStatusFrame(
 void PeerBadge::unload() {
 	_emojiStatus = nullptr;
 	_exteraCustomStatus = nullptr;
+	_komaruStatuses.clear();
+	_komaruAnimation = nullptr;
 }
 
 bool PeerBadge::ready(const BotVerifyDetails *details) const {

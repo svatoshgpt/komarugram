@@ -43,6 +43,18 @@ constexpr Entry kStrings[] = {
 	{ "save_gif_download_first", u"Download it first.", u"Сначала скачайте файл." },
 	{ "save_gif_preparing", u"Converting…", u"Конвертирую…" },
 	{ "save_gif_failed", u"Could not convert.", u"Не удалось конвертировать." },
+	{ "ws_proxy_title", u"Telegram over WebSocket", u"Telegram через WebSocket" },
+	{ "ws_proxy_subtitle", u"Like opening web.telegram.org", u"Как заход на web.telegram.org" },
+	{ "ws_proxy_connecting", u"Connecting…", u"Подключение…" },
+	{ "ws_proxy_unavailable", u"Unavailable", u"Недоступно" },
+	{ "ws_proxy_ms", u"{ms} ms", u"{ms} мс" },
+	{ "hd_photos", u"Send HD photos (2560px)", u"Отправлять фото в HD (2560px)" },
+	{ "speed_boost", u"Upload & download speed boost", u"Ускорение загрузки и выгрузки" },
+	{ "inline_calculator", u"Inline calculator & rates", u"Калькулятор и курсы в поле ввода" },
+	{ "send_menu_translate", u"Translate in send menu", u"Перевод в меню отправки" },
+	{ "gpu_gif_decode", u"Hardware media decoding (GPU)", u"Аппаратное декодирование медиа (GPU)" },
+	{ "inline_calculator_currency", u"Calculator currency", u"Валюта калькулятора" },
+	{ "inline_calculator_currency_auto", u"Auto", u"Авто" },
 };
 
 } // namespace

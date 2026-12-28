@@ -194,8 +194,56 @@ size_t komaru_rate_completion(
 	char *out,
 	size_t capacity);
 
+size_t komaru_rate_completion_ex(
+	const char *query,
+	size_t size,
+	const char *defaultCurrency,
+	size_t defaultCurrencySize,
+	uint8_t imperial,
+	KomaruRateLookup lookup,
+	void *context,
+	char *out,
+	size_t capacity);
+
+// ABI version of komaru_core dynamic module. Bump only on breaking C-ABI change.
+#define KOMARU_CORE_ABI_VERSION 1u
+
+uint32_t komaru_core_abi_version(void);
+uint32_t komaru_core_version(void);
+
 // The user id inside a sticker or emoji pack id, 0 when unknown.
 uint64_t komaru_pack_owner_id(uint64_t id);
+
+// Hard RAM & concurrency budget for FFmpeg hardware decoders.
+uint8_t komaru_hw_budget_acquire(size_t key, uint32_t width, uint32_t height);
+void komaru_hw_budget_release(size_t key);
+uint64_t komaru_hw_budget_used_bytes(void);
+uint32_t komaru_hw_budget_active_count(void);
+
+typedef struct AVBufferRef AVBufferRef;
+typedef struct KomaruHwDecoder KomaruHwDecoder;
+typedef struct KomaruHwDeviceCallbacks {
+	AVBufferRef *(*create)(int backend);
+	AVBufferRef *(*retain)(const AVBufferRef *buffer);
+	void (*release)(AVBufferRef **buffer);
+} KomaruHwDeviceCallbacks;
+
+KomaruHwDecoder *komaru_hw_decoder_new(void);
+AVBufferRef *komaru_hw_decoder_device(
+	KomaruHwDecoder *decoder,
+	int backend,
+	uint32_t width,
+	uint32_t height,
+	const KomaruHwDeviceCallbacks *callbacks);
+void komaru_hw_decoder_reset(KomaruHwDecoder *decoder);
+void komaru_hw_decoder_free(KomaruHwDecoder *decoder);
+void komaru_hw_decoder_note_pool(KomaruHwDecoder *decoder, uint32_t slots);
+
+void komaru_media_video_opened(void);
+void komaru_media_video_closed(void);
+void komaru_media_gpu_frame_opened(void);
+void komaru_media_gpu_frame_closed(void *opaque, uint8_t *data);
+uint8_t komaru_media_start_capture(void);
 
 #ifdef __cplusplus
 } // extern "C"
