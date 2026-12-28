@@ -1,0 +1,23 @@
+[package]
+name = "komaru_calls"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Call state, media controls and video processing for KomaruGram"
+
+[dependencies]
+aes = "0.8.4"
+ctr = "0.9.2"
+flate2 = "1"
+serde_json = "1"
+sha2 = "0.10.9"
+subtle = "2"
+zeroize = "1"
+sctp-proto = "0.10.9"
+opus-rs = "0.1.42"
+
+[target.'cfg(windows)'.dependencies]
+str0m = { version = "0.26", default-features = false, features = ["wincrypto"] }
+cpal = "0.16"
+turn-client-proto = "0.8"
+turn-types = "0.8"

@@ -1,0 +1,22 @@
+target/
+/out/
+/tmp/
+/plan.md
+
+# Never publish an account.
+/profile/
+/tdata/
+/tdlib/
+keys.dat
+*.binlog
+*.sqlite*
+*.session
+*.pem
+*.pfx
+.env
+
+.vs/
+.vscode/
+.idea/
+.DS_Store
+*.swp

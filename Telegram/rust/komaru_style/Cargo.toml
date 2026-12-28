@@ -1,0 +1,12 @@
+[package]
+name = "komaru_style"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Styles, colors and icons of KomaruGram from its .style files"
+
+[lib]
+doctest = false
+
+[build-dependencies]
+flate2 = "1"

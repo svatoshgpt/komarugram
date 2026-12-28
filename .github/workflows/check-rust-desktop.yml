@@ -1,0 +1,119 @@
+name: Build Rust desktop on Windows x64
+run-name: KomaruGram — ${{ github.ref_name }}
+
+on:
+  push:
+    branches: [claude/vibecode]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    if: github.repository == 'svatoshgpt/komarugram' && github.ref == 'refs/heads/claude/vibecode'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: Telegram/rust/komaru_desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Read the pinned base library revision
+        id: base
+        run: |
+          $revision = git rev-parse HEAD:Telegram/lib_base
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "revision=$revision" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: desktop-app/lib_base
+          ref: ${{ steps.base.outputs.revision }}
+          path: Telegram/lib_base
+          sparse-checkout: base/platform/win
+          persist-credentials: false
+
+      - name: Prepare Windows x64
+        run: |
+          rustup default stable-x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/fxc.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$fxc) { throw 'Windows SDK shader compiler missing' }
+          "GPUI_FXC_PATH=$($fxc.FullName)" >> $env:GITHUB_ENV
+          ./prepare-tdlib.ps1 -Destination "$env:RUNNER_TEMP/tdlib-x64"
+          "KOMARU_TDLIB_DIR=$(Split-Path -Parent $env:KOMARU_TDJSON)" >> $env:GITHUB_ENV
+
+      - name: Build and verify the existing Windows updater
+        run: |
+          cmake -S updater -B "$env:RUNNER_TEMP/updater" -G "Visual Studio 17 2022" -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build "$env:RUNNER_TEMP/updater" --config Debug --target Updater test_updater_win
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/updater/Debug/test_updater_win.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $package = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/KomaruGram-Rust"
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP/updater/Debug/Updater.exe" -Destination $package
+
+      - name: Build and test the Rust core and command line tools
+        run: |
+          foreach ($crate in 'komaru_calls', 'komaru_core', 'komaru_tools') {
+            cargo test --locked --manifest-path "../$crate/Cargo.toml"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            cargo build --locked --manifest-path "../$crate/Cargo.toml"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Test the packaged TDLib runtime
+        env:
+          TDESKTOP_API_ID: '1'
+          TDESKTOP_API_HASH: '00000000000000000000000000000000'
+        run: cargo test --locked --no-default-features --features portable,playback --lib -- --include-ignored --test-threads=1 --skip verified_windows_package
+
+      - name: Build the portable Windows x64 client
+        env:
+          TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+          KOMARU_RUST_BUILD_ID: ${{ github.run_id }}
+          KOMARU_RUST_UPDATE_CHANNEL: ${{ vars.KOMARU_RUST_UPDATE_CHANNEL }}
+          KOMARU_RUST_UPDATE_PUBLIC_KEY: ${{ vars.KOMARU_RUST_UPDATE_PUBLIC_KEY }}
+        run: |
+          if (!$env:TDESKTOP_API_ID -or !$env:TDESKTOP_API_HASH) { throw 'Missing Telegram application settings' }
+          $records = cargo build --locked --bin komaru_desktop --features portable --target x86_64-pc-windows-msvc --message-format=json-render-diagnostics
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = $records | ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object { $_.target.name -eq 'komaru_desktop' -and $_.executable } |
+            Select-Object -ExpandProperty executable -First 1
+          if (-not $exe) { throw 'Desktop executable missing' }
+          Copy-Item -LiteralPath $exe -Destination "$env:RUNNER_TEMP/KomaruGram-Rust/KomaruGram.exe"
+
+      - name: Apply a staged update and verify the desktop window and TDLib
+        run: |
+          ./updater/test-package.ps1 -Package "$env:RUNNER_TEMP/KomaruGram-Rust"
+
+      - name: Test the Rust update path with the packaged executables
+        env:
+          TDESKTOP_API_ID: '1'
+          TDESKTOP_API_HASH: '00000000000000000000000000000000'
+        run: |
+          $env:KOMARU_TEST_PACKAGE = "$env:RUNNER_TEMP/KomaruGram-Rust"
+          cargo test --locked --no-default-features --features portable,playback --lib verified_windows_package -- --ignored
+
+      - name: Check versioned update files without publishing
+        if: vars.KOMARU_RUST_UPDATE_CHANNEL == 'rust-windows-x64' && vars.KOMARU_RUST_UPDATE_PUBLIC_KEY != ''
+        run: |
+          ./updater/prepare-update.ps1 -Package "$env:RUNNER_TEMP/KomaruGram-Rust" -BuildId $env:GITHUB_RUN_ID -Destination "$env:RUNNER_TEMP/rust-update"
+
+      - name: Upload Windows x64 package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: KomaruGram-Rust-Windows-x64-Debug
+          path: ${{ runner.temp }}/KomaruGram-Rust/
+          if-no-files-found: error

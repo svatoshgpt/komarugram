@@ -1,0 +1,3 @@
+[submodule "Telegram/lib_base"]
+	path = Telegram/lib_base
+	url = https://github.com/desktop-app/lib_base.git

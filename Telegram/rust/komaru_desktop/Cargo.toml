@@ -1,0 +1,56 @@
+[package]
+name = "komaru_desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[profile.dev.package."sha2:0.10.9"]
+opt-level = 2
+
+[profile.dev.package.gpui]
+debug-assertions = false
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
+[features]
+default = ["ui"]
+ui = ["dep:gpui", "dep:anyhow", "playback"]
+playback = ["dep:image"]
+portable = []
+synthetic-calls = []
+
+[[bin]]
+name = "komaru_desktop"
+path = "src/main.rs"
+required-features = ["ui"]
+
+[dependencies]
+base64 = "0.22"
+komaru_style = { path = "../komaru_style" }
+komaru_calls = { path = "../komaru_calls" }
+komaru_lottie = { path = "../komaru_lottie" }
+anyhow = { version = "1", optional = true }
+gpui = { version = "=0.2.2", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+komaru_core = { path = "../komaru_core" }
+ring = "0.17.14"
+image = { version = "0.25", optional = true, default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+raw-window-handle = "0.6"
+windows = { version = "0.61", features = ["Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi","Win32_Storage_Xps","Win32_Graphics_Dxgi","Win32_System_ProcessStatus","Win32_System_Threading"] }
+async-channel = "2.5"
+sha2 = "0.10.9"
+libloading = "0.8"
+tempfile = "3.27"
+qrcode = { version = "0.15", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_Foundation", "Win32_Networking_WinHttp", "Win32_Media_Audio", "Win32_Security_Cryptography", "Win32_System_Time", "Win32_Storage_FileSystem", "Win32_Security_Authorization", "Win32_System_Pipes", "Win32_System_IO", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse"] }
+
+# The window is far too slow without this.
+[profile.dev]
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 3
