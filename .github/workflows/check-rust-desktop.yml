@@ -2,8 +2,6 @@ name: Build Rust desktop on Windows x64
 run-name: KomaruGram — ${{ github.ref_name }}
 
 on:
-  push:
-    branches: [claude/vibecode]
   workflow_dispatch:
 
 permissions:
